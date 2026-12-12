@@ -155,19 +155,9 @@ namespace VampireHunter.Crypt
                 string line = elapsed < 3.4f
                     ? "藏书大厅之下，被封存的古老血脉已从内部惊动……"
                     : "循着幽暗石廊向前——调查前方散发红光的古代血印。";
-                var style = new GUIStyle(GUI.skin.label)
-                {
-                    font = CryptText.ChineseFont,
-                    fontSize = Mathf.RoundToInt(Screen.height * .030f),
-                    alignment = TextAnchor.MiddleCenter,
-                    wordWrap = true
-                };
-                Color prev = GUI.color;
-                Rect box = new Rect(Screen.width * .15f, Screen.height - bar - 84f, Screen.width * .70f, 68f);
-                StoryUi.Fill(box, new Color(.008f, .006f, .004f, .76f * alpha));
-                GUI.color = new Color(1f, .97f, .90f, alpha);
-                GUI.Label(box, line, style);
-                GUI.color = prev;
+                float scale = Screen.width / 2048f;
+                GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+                StoryUi.Subtitle(new Rect(307, (Screen.height - bar) / scale - 100f, 1434, 76), line, alpha);
             }
             GUI.depth = depth;
             GUI.matrix = oldMatrix;

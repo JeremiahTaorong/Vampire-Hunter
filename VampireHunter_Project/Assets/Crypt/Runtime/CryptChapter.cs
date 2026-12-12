@@ -12,6 +12,7 @@ namespace VampireHunter.Crypt
         public CryptProgress progress = new CryptProgress();
         public CryptElite elite;
         public GameObject arenaGate, fragmentObject, sealGlow, essenceVisual;
+        GothicBloodEssence guardianEssenceFx;
         public Transform preInfectionSpawn, postInfectionSpawn, preparationSpawn, essencePoint;
         public string saveDirectoryOverride;
         [NonSerialized] public string saveRootOverride;
@@ -104,6 +105,17 @@ namespace VampireHunter.Crypt
             ApplyWorld();
             if (autoLoad) RestoreSavedLocation();
             BuildSouthEntranceDoor();
+            if (fragmentObject)
+            {
+                foreach (var r in fragmentObject.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                GothicRelicModels.CreateCureFragment(fragmentObject.transform, Vector3.zero, false, 1.15f);
+            }
+            if (essenceVisual)
+            {
+                foreach (var r in essenceVisual.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
+                foreach (var l in essenceVisual.GetComponentsInChildren<Light>(true)) l.enabled = false;
+                guardianEssenceFx = GothicBloodEssence.Create(essenceVisual.transform, Vector3.zero, true, 1.15f);
+            }
             if (!progress.infected && progress.checkpoint == 0)
             {
                 CinematicChapterReveal.Begin(gameObject, "地下墓穴", "第三章", () =>
@@ -222,8 +234,21 @@ namespace VampireHunter.Crypt
             if (DemoGameplayGate.InputBlocked || EvidenceInspection.IsOpen || Time.frameCount <= EvidenceInspection.BlockWorldInputThroughFrame) return;
             ReadAndProcessInput();
             if (health.IsDead) return;
+            if (guardianEssenceFx && essenceVisual && essenceVisual.activeInHierarchy)
+            {
+                var drv = GetComponent<CryptCombatDriver>();
+                float hold = drv ? drv.AbsorbHoldProgress : 0f;
+                bool absorbing = Action == "Essence";
+                float visualProgress = absorbing ? Mathf.Lerp(0.30f, 1f, ActionProgress) : hold * 0.30f;
+                guardianEssenceFx.SetAbsorbing(visualProgress > 0.005f ? transform : null, visualProgress);
+            }
             if (!string.IsNullOrEmpty(Action))
             {
+                if (Action == "Blood Burst" && !released && progress.InCombat && elite && elite.gameObject.activeSelf)
+                {
+                    Aim = elite.transform.position;
+                    if (burstAim) burstAim.transform.position = Aim + Vector3.up * .04f;
+                }
                 if (!released && Time.time >= releaseAt) ReleaseAction();
                 if (Time.time >= finishAt) { Action = null; GetComponent<HunterGameplayAnimator>()?.SetState("Idle"); }
                 return;
@@ -299,6 +324,8 @@ namespace VampireHunter.Crypt
                     ApplyWorld(); break;
                 case "Blood Burst":
                     ClearBurstAim();
+                    if (progress.InCombat && elite && elite.gameObject.activeSelf)
+                        Aim = elite.transform.position;
                     if(RejectPreparationBurst(Aim))break;
                     int beforeCorruption=progress.EffectiveC;
                     if (!progress.PayBlood(CryptProgress.BurstCost,CryptProgress.BurstCorruption)) break;
@@ -308,7 +335,7 @@ namespace VampireHunter.Crypt
                     GetComponent<CryptSoundscape>()?.Cue("burst");
                     bool interrupted=ritual && ritual.TryInterrupt(Aim);
                     bool shieldBroken = elite && elite.gameObject.activeSelf &&
-                        Vector3.Distance(Aim,elite.transform.position) <= 3.2f && elite.ReceiveBurst(30);
+                        (progress.InCombat || Vector3.Distance(Aim,elite.transform.position) <= 3.2f) && elite.ReceiveBurst(30);
                     if (interrupted)
                     {
                         doubleBreak = shieldBroken;
@@ -325,9 +352,21 @@ namespace VampireHunter.Crypt
                 case "Regeneration":
                     if (progress.PayBlood(15,5)) { GetComponent<CryptSoundscape>()?.Cue("regeneration");health.RestoreChapterHealth(health.Health + (progress.Fallen ? 45 : 35)); regenerationReadyAt=Time.time+6; } Save(); break;
                 case "Essence":
-                    if (!progress.essenceConsumed && !progress.essenceExpired) { GetComponent<CryptSoundscape>()?.Cue("absorb");progress.essenceConsumed = true; progress.GainBP(8); health.RestoreChapterHealth(health.Health+35); ApplyWorld(); Save(); }
+                    if (!progress.essenceConsumed && !progress.essenceExpired)
+                    {
+                        GetComponent<CryptSoundscape>()?.Cue("absorb");
+                        GothicBloodEssence.PlayBurst(essencePoint ? essencePoint.position + Vector3.up * .65f : transform.position, transform, true);
+                        progress.essenceConsumed = true; progress.GainBP(8); health.RestoreChapterHealth(health.Health+35); ApplyWorld(); Save();
+                    }
                     Notice = "Essence absorbed. No Corruption gained."; break;
             }
+        }
+        public void OnPerfectDodge()
+        {
+            if (!progress.infected) return;
+            progress.GainBP(6);
+            Notice = "完美闪避！血能 +6 BP。";
+            Save();
         }
         public void OnPlayerDamaged()
         {
@@ -394,7 +433,7 @@ namespace VampireHunter.Crypt
         }
         public bool BeginBattle()
         {
-            if(SessionBlocked || DemoGameplayGate.InputBlocked)return false;
+            if(SessionBlocked || DemoGameplayGate.InputBlocked || CinematicChapterReveal.BlocksInput)return false;
             if(!progress.echoAttuned){Notice="Follow the revealed veins back to the old seal first.";return false;}
             if(!InBattlePreparationArea){Notice="Enter the ritual hall and its preparation area before beginning the fight.";return false;}
             var arrival=movement.viewCamera.GetComponent<CryptCinematics>();
@@ -570,9 +609,9 @@ namespace VampireHunter.Crypt
 
         void OnGUI()
         {
+            if(health && DrawSessionOverlay())return;
             if (DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput ||
                 CinematicChapterReveal.IsPlaying || CryptEntranceCinematic.IsPlaying) return;
-            if(health && DrawSessionOverlay())return;
             if (!health || DemoPresentation.Active || EvidenceInspection.IsOpen) return;
 
             if(titleStyle==null)
@@ -841,10 +880,10 @@ namespace VampireHunter.Crypt
                         StoryUi.InteractionPrompt(cam, d.transform.position + Vector3.up * .85f,
                             "[ E ]  " + CryptText.T(d.evidenceText), 320f, CryptText.ChineseFont);
                 }
-                else if (driver.EssenceNearby && essencePoint)
+                else if ((driver.EssenceNearby || Action == "Essence") && essencePoint && !progress.essenceConsumed && !progress.essenceExpired)
                 {
-                    StoryUi.InteractionPrompt(cam, essencePoint.position + Vector3.up * .85f,
-                        "长按 [ E ]  吸收守卫精华", 320f, CryptText.ChineseFont);
+                    GothicHoldPromptUi.Draw(cam, essencePoint.position, "吸收守卫精华",
+                        driver.AbsorbHoldProgress, Action == "Essence", ActionProgress, CryptText.ChineseFont);
                 }
             }
 
@@ -879,7 +918,14 @@ namespace VampireHunter.Crypt
                 if (StoryUi.Choice(new Rect(rect.x + 48f, by, rect.width - 96f, 52f),
                     CryptText.T(progress.burstEquipped ? "Blood Burst equipped — click to unequip" : "Equip Blood Burst"),
                     !progress.burstEquipped, font: CryptText.ChineseFont))
-                { progress.burstEquipped = !progress.burstEquipped; Save(); }
+                {
+                    progress.burstEquipped = !progress.burstEquipped;
+                    var u = UnifiedGameState.LoadCurrent();
+                    if (progress.burstEquipped) u.bloodBurstUnlocked = true;
+                    u.slotAIsBlood = progress.burstEquipped;
+                    UnifiedGameState.SaveCurrent();
+                    Save();
+                }
                 by += 64f;
             }
             if (!progress.InCombat && progress.infected && !progress.cleared && InBattlePreparationArea)

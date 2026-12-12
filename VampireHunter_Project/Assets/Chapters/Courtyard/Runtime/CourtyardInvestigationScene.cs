@@ -23,6 +23,7 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         scene.BuildChapel(chapel.transform.Find("Interior clue surface"));
         scene.BuildArcade(chapter.CourtyardVillagerModel);
         scene.BuildTomb(warning);
+        scene.BuildCornerSecrets(chapel, warning);
         scene.BuildLibrary(chapter, exit);
         return scene;
     }
@@ -119,6 +120,41 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
                 new Vector3(.16f-i*.03f,.37f+i*.077f,-.056f),.012f,silver);
         Mark(mark,new Vector3(.02f,.16f,-.056f),.27f,silver);
         Lamp(mark,"Candle by the warning",new Vector3(-.31f,.36f,-.12f),.55f,3f);
+    }
+
+    void BuildCornerSecrets(CourtyardInteraction chapel, CourtyardInteraction warning)
+    {
+        // Antidote Fragment 1/3 tucked in the ruined chapel outer corner.
+        Vector3 fragAnchor = chapel.transform.position + new Vector3(-4.2f, 0f, -3.4f);
+        if (NavMesh.SamplePosition(fragAnchor, out var fragHit, 4.5f, NavMesh.AllAreas))
+            fragAnchor = fragHit.position;
+        else
+            fragAnchor = OnWalkway(chapel.transform.position + new Vector3(-2.5f, 0f, -2.0f), 3.0f);
+
+        var fragNode = Child("Courtyard corner — cure fragment", transform, fragAnchor);
+        var fragInteract = fragNode.gameObject.AddComponent<CourtyardInteraction>();
+        fragInteract.kind = CourtyardInteraction.Kind.CureFragment;
+        fragInteract.stableId = "room01.cure_fragment";
+        fragInteract.prompt = "Take the hunter's cure fragment";
+        fragInteract.range = 2.2f;
+        var fragModel = GothicRelicModels.CreateCureFragment(fragNode, Vector3.zero, true, 1.0f);
+        fragModel.GetComponent<GothicRelicVisual>()?.SetTaken(UnifiedGameState.LoadCurrent().fragmentCourtyard);
+
+        // Side carryable Purification Relic (R13) tucked in the western mausoleum corner.
+        Vector3 relicAnchor = warning.transform.position + new Vector3(-4.0f, 0f, -2.2f);
+        if (NavMesh.SamplePosition(relicAnchor, out var relicHit, 4.5f, NavMesh.AllAreas))
+            relicAnchor = relicHit.position;
+        else
+            relicAnchor = OnWalkway(warning.transform.position + new Vector3(-1.8f, 0f, -1.5f), 3.0f);
+
+        var relicNode = Child("Courtyard corner — purification relic", transform, relicAnchor);
+        var relicInteract = relicNode.gameObject.AddComponent<CourtyardInteraction>();
+        relicInteract.kind = CourtyardInteraction.Kind.PurificationRelic;
+        relicInteract.stableId = "room01.purification_relic";
+        relicInteract.prompt = "Take consecrated ash (purification relic)";
+        relicInteract.range = 2.2f;
+        var relicModel = GothicRelicModels.CreatePurificationRelic(relicNode, Vector3.zero, true, 1.0f);
+        relicModel.GetComponent<GothicRelicVisual>()?.SetTaken(UnifiedGameState.LoadCurrent().HasClaimed("room01.purification_relic"));
     }
 
     void BuildLibrary(CourtyardChapter chapter, CourtyardInteraction exit)

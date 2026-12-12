@@ -22,13 +22,15 @@ public partial class DemoCamera : MonoBehaviour
     bool initialized, captured, pointerInside, resumeCaptureAfterBlock;
     Vector2 lastPointer;
     internal VampireCombatTest.CombatArena ChapterCombat;
+    public System.Func<bool> ExternalInputBlocked, ExternalPointerBlocked;
     float lockYawVelocity, captureGraceUntil;
 
     public bool MouseLookActive => captured && (Application.isEditor || Cursor.lockState == CursorLockMode.Locked);
 
     public bool OrbitInputBlocked => CourtyardPresentation.BlocksInput || CourtyardLibraryReveal.BlocksInput ||
         PrologueNarrative.BlocksInput || FieldNotesJournal.BlocksInput ||
-        EvidenceInspection.IsOpen || Time.frameCount <= EvidenceInspection.BlockWorldInputThroughFrame;
+        EvidenceInspection.IsOpen || Time.frameCount <= EvidenceInspection.BlockWorldInputThroughFrame ||
+        (ExternalInputBlocked != null && ExternalInputBlocked());
 
     public Vector2 ConnectionView => new Vector2(initialized ? yaw : startYaw, initialized ? pitch : startPitch);
 
@@ -63,7 +65,7 @@ public partial class DemoCamera : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             Transform hit = obstacles[i].collider.transform;
-            if (hit.IsChildOf(target) || hit.GetComponentInParent<DemoEnemy>()) continue;
+            if (hit.IsChildOf(target) || hit.GetComponentInParent<DemoEnemy>() || hit.GetComponentInParent<VampireCombatTest.CombatFighter>()) continue;
             limit = Mathf.Min(limit, obstacles[i].distance - .10f);
         }
         limit = Mathf.Max(.12f, limit);
@@ -150,7 +152,8 @@ public partial class DemoCamera : MonoBehaviour
                 distance = Mathf.Clamp(distance - Input.mouseScrollDelta.y * .58f, MinDistance, maxDistance);
         }
         else if (toggle || (Input.GetMouseButtonDown(0) &&
-            target.TryGetComponent(out DemoMovement movement) && movement.WorldPointerAvailable()))
+            ((target.TryGetComponent(out DemoMovement movement) && movement.WorldPointerAvailable()) ||
+             (ChapterCombat && (ExternalPointerBlocked == null || !ExternalPointerBlocked())))))
         {
             CaptureMouse();
         }
@@ -173,7 +176,7 @@ public partial class DemoCamera : MonoBehaviour
         return motion;
     }
 
-    void CaptureMouse()
+    public void CaptureMouse()
     {
         resumeCaptureAfterBlock = false;
         captured = true;

@@ -57,6 +57,8 @@ namespace VampireCombatTest
         public string Notice { get; private set; }
         public float NoticeUntil { get; private set; }
         public bool Alive => State != CombatState.Dead && health > 0;
+        public event Action<Vector3> PerfectDodged;
+        float lastPerfectDodgeAt = -10f;
         public bool RollingInvulnerable => State == CombatState.Roll && motion.Phase >= .15f && motion.Phase <= .62f;
         public bool DashInvulnerable => State == CombatState.SilverDash && clock <= SilverDashInvulnerableDuration;
         public bool IsInvulnerable => RollingInvulnerable || DashInvulnerable;
@@ -713,7 +715,17 @@ namespace VampireCombatTest
         {
             if (externalReceiver != null) return externalReceiver.Receive(attacker, damage, heavy, unblockable);
             if (IncomingDamageOverride != null) return IncomingDamageOverride(attacker, damage, heavy, unblockable);
-            if (!Alive || IsInvulnerable) return false;
+            if (!Alive) return false;
+            if (IsInvulnerable)
+            {
+                if (player && Time.time - lastPerfectDodgeAt >= .45f)
+                {
+                    lastPerfectDodgeAt = Time.time;
+                    Tell("PERFECT DODGE");
+                    PerfectDodged?.Invoke(transform.position);
+                }
+                return false;
+            }
             Vector3 direction = attacker.transform.position - transform.position; direction.y = 0;
             bool front = direction.sqrMagnitude > .001f && Vector3.Dot(transform.forward,direction.normalized) >= .34f;
             if (!unblockable && front && GuardActive)

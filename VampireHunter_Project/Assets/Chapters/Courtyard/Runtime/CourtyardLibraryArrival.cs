@@ -250,7 +250,7 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
                 }
                 progress.libraryUnlocked=true;
                 puzzle.Unlock();
-                Show(T("Door opener","开门装置"),T("The mechanism opens the crypt passage to the north.","机关已启动，北端通往第四章墓穴的大门缓缓敞开。"));
+                Show(T("Door opener","开门装置"),T("The mechanism opens the crypt passage to the north.","机关已启动，北端通往第三章墓穴的大门缓缓敞开。"));
                 break;
             case Station.Crypt:
                 if(!progress.libraryUnlocked) {
@@ -268,8 +268,8 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
             case Station.Seal:
                 FieldNotesJournal.Ensure().Record("room02.seal");
                 Save();
-                Show(T("Blood seal","血印"),T("The impression matches the mark on the back of the layout. It needs the power of blood.",
-                    "印痕与布局图背面的标记吻合。这道门需要血之力量。"));
+                Show(T("Blood seal","血印"),T("The archive behind this wall collapsed long ago. A margin note mentions a spare cure vial hidden in a quiet corner of the ruined courtyard.",
+                    "墙后的旧血库早已坍塌封死。页边批注提到，一份备用的解药碎片被藏在了庭院废墟的角落里。"));
                 return false;
         }
         Save();
@@ -326,7 +326,7 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
 
         string goal=!progress.libraryMap || !progress.libraryDiary ? T("Find the layout and Elias's diary.","寻找布局图和 Elias Voss 的日记。") :
             !progress.libraryUnlocked ? T("Solve M = 2A + B on the layout to set the three shelves, then use the door opener left of the north gate.","根据布局图中的 M = 2A + B 调整三道书架，然后启动墓穴门左侧的开门装置。") :
-            T("Reach the crypt passage.","前往北端墓穴通道（进入第四章）。");
+            T("Reach the crypt passage.","前往北端墓穴通道（进入第三章）。");
 
         if (reading)
         {

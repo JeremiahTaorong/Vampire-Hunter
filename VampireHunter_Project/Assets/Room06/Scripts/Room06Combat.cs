@@ -44,11 +44,12 @@ public sealed class Room06Combat : MonoBehaviour
         EncounterId > 0 ? story.EncounterTitle : "";
     public bool Busy => action != ActionState.Free || (Motion && Motion.NativeBusy);
     public float Stamina => 100;
+    public float RegenerationCooldown => Mathf.Max(0, regenReady - Time.time);
     public bool IsGuarding => Motion && Motion.ParryRaised;
     public bool IsEquipped => true;
     public float ComboCooldown => RangedCooldown;
     public float CooldownA => Motion ? Motion.BurstCooldown : 0;
-    public float CooldownB => 0;
+    public float CooldownB => Mathf.Max(0f, mistReady - Time.time);
     public int EnemyHP => Target ? Mathf.CeilToInt(Target.health) : 0;
     public int EnemyMaxHP => Target ? Mathf.CeilToInt(Target.maxHealth) : 0;
     public string EnemyName => Target ? Target.label : L("Chapel encounter", "教堂遭遇战");
@@ -56,6 +57,8 @@ public sealed class Room06Combat : MonoBehaviour
         Target && Target.State == CombatState.Attack;
     public float ChannelProgress => action == ActionState.Free ? 0 : Mathf.InverseLerp(actionStart, actionEnd, Time.time);
     public float AbsorbHoldProgress => Mathf.Clamp01(essenceHold / .25f);
+    public bool IsAbsorbing => action == ActionState.Absorb;
+    public Vector3 EssencePosition => essence ? essence.transform.position : Vector3.zero;
     public string ActionLabel
     {
         get
@@ -76,10 +79,11 @@ public sealed class Room06Combat : MonoBehaviour
     CombatArena arena;
     Transform hunter;
     GameObject walkerPrefab, beastPrefab, essence;
+    GothicBloodEssence essenceFx;
     Material bloodBlade;
     ActionState action;
     Vector3 dashStart, dashEnd;
-    float regenReady, actionStart, actionEnd, essenceHold;
+    float regenReady, mistReady, actionStart, actionEnd, essenceHold;
     float nextWaveAt;
     Vector3 eliteSpawn;
     bool canCrossSeal, ownsSkills;
@@ -121,6 +125,7 @@ public sealed class Room06Combat : MonoBehaviour
         Fighter.Damaged += ReceiveDamage;
         Fighter.Defeated += PlayerDied;
         Fighter.AttackStarted += PlayerAttack;
+        Fighter.PerfectDodged += OnPerfectDodge;
         Fighter.maxHealth = story.MaxHP;
         Fighter.health = story.State.hp;
         Context = gameObject.AddComponent<ThroneRoomDirector>();
@@ -131,6 +136,21 @@ public sealed class Room06Combat : MonoBehaviour
         Motion.InputBlocked = () => InputBlocked || action != ActionState.Free;
         Motion.PointerBlocked = () => PointerBlocked != null && PointerBlocked();
         Motion.InteractClick = HandleClick;
+        var demoCam = arena.view ? (arena.view.GetComponent<DemoCamera>() ?? arena.view.gameObject.AddComponent<DemoCamera>()) : null;
+        if (demoCam)
+        {
+            demoCam.orbit = true;
+            demoCam.target = hunter;
+            demoCam.ChapterCombat = arena;
+            demoCam.startYaw = hunter.eulerAngles.y;
+            demoCam.ResetOrbit();
+            demoCam.ExternalInputBlocked = () => InputBlocked || action != ActionState.Free || Time.timeScale <= 0f ||
+                DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || SkillLoadoutOverlay.IsOpen;
+            demoCam.ExternalPointerBlocked = () => PointerBlocked != null && PointerBlocked();
+            demoCam.enabled = true;
+            arena.ChapterCamera = demoCam;
+            Motion.BindDemoCamera(demoCam);
+        }
         var bloodShader = Shader.Find("Universal Render Pipeline/Lit");
         bloodBlade = new Material(bloodShader) { name = "Blood essence", color = Blood };
         bloodBlade.EnableKeyword("_EMISSION"); bloodBlade.SetColor("_EmissionColor", Blood * 1.8f);
@@ -226,8 +246,14 @@ public sealed class Room06Combat : MonoBehaviour
             Fighter.SetGuardHeld(false);
         }
         foreach (var foe in foes) if (foe) foe.hasControl = !InputBlocked && action != ActionState.Dead && !foe.ChapterAction;
-        if (InputBlocked || Time.timeScale == 0) { essenceHold = 0; return; }
+        if (InputBlocked || Time.timeScale == 0) { essenceHold = 0; if (essenceFx) essenceFx.SetAbsorbing(null, 0f); return; }
         TickEncounter();
+        if (essenceFx)
+        {
+            bool ch = action == ActionState.Absorb;
+            float vp = ch ? Mathf.Lerp(0.30f, 1f, ChannelProgress) : AbsorbHoldProgress * 0.30f;
+            essenceFx.SetAbsorbing(vp > 0.005f ? hunter : null, vp);
+        }
         if (action != ActionState.Free)
         { if (Time.time >= actionEnd) FinishAction(); return; }
         UpdateAbsorbHold(Input.GetKey(KeyCode.E), Time.deltaTime);
@@ -269,17 +295,20 @@ public sealed class Room06Combat : MonoBehaviour
                 story.Notify(L("Tincture consumed. The infection weakens its effect.", "已饮用药剂，感染削弱了药效。"));
                 break;
             case ActionState.Regenerate:
-                regenReady = Time.time + 5f;
-                Heal(story.Fallen ? 32 : 26, 9, 3);
+                regenReady = Time.time + HunterRules.RegenCooldown;
+                Heal(HunterRules.ComputeRegenHeal(story.Fallen), HunterRules.RegenCost, story.Fallen ? 0 : HunterRules.RegenCorruption);
                 story.Notify(L("Blood regeneration complete.", "血能再生完成。"));
                 break;
             case ActionState.Absorb:
                 if (CanAbsorb())
                 {
+                    Vector3 burstPos = essence ? essence.transform.position : hunter.position;
                     story.State.essencePresent = false;
                     story.State.essenceConsumed = true;
                     story.State.bp = Mathf.Min(story.MaxBP, story.State.bp + 5);
+                    GothicBloodEssence.PlayBurst(burstPos, hunter, false);
                     Destroy(essence);
+                    essenceFx = null;
                     Heal(30);
                     story.Notify(L("The essence restored vitality and blood.", "精华恢复了生命与血能。"));
                 }
@@ -307,9 +336,7 @@ public sealed class Room06Combat : MonoBehaviour
 
     public float ScalePlayerDamage(float basic)
     {
-        float multiplier = story.State.altar == 2 ? 1.25f : story.State.altar == 1 ?
-            (story.State.permanentFallen ? 1.05f : 1.1f) : 1f;
-        if (story.Fallen) multiplier *= 1.15f;
+        float multiplier = HunterRules.ComputeDamageMultiplier(story.State.altar, story.Fallen, story.State.permanentFallen);
         return Mathf.RoundToInt(basic * multiplier);
     }
 
@@ -351,6 +378,7 @@ public sealed class Room06Combat : MonoBehaviour
     public bool ResolveBloodMist(Vector3 direction)
     {
         if (!Fighter || !Fighter.Alive || !Fighter.body.enabled || InputBlocked || ChannelActive) return false;
+        if (Time.time < mistReady) { story.Notify(L("Blood Mist Dash is cooling down.", "血雾冲刺冷却中。")); return false; }
         if (!story.State.mistUnlocked) { story.Notify(L("Study the training rack to learn Blood Mist Dash.", "先研习训练架，学会血雾冲刺。")); return false; }
         if (story.State.bp < story.BloodMistCost) { story.Notify(L("Not enough BP for Blood Mist Dash.", "血能不足，无法施放血雾冲刺。")); return false; }
         if (!PlanDash(direction)) { story.Notify(L("No room to dash there.", "前方没有足够的冲刺空间。")); return false; }
@@ -362,12 +390,23 @@ public sealed class Room06Combat : MonoBehaviour
         try { Fighter.body.Move(dashEnd - start); }
         finally { foreach (var collider in ignored) if (collider) Physics.IgnoreCollision(Fighter.body, collider, false); }
         if (Flat(hunter.position - start).magnitude < .2f) return false;
+        mistReady = Time.time + HunterRules.BloodMistCooldown;
         Pay(story.BloodMistCost, story.BloodMistCorruption);
         if (canCrossSeal && FullSealCrossing(start, hunter.position) && story.BreakSeal()) world.SetSealOpen(true);
         ThroneRoomDuelBurst.BloodDash(start, hunter.position);
         OnMistCrossing?.Invoke(start, hunter.position);
+        float mistDamage = ScalePlayerDamage(HunterRules.BloodMistDamage);
         foreach (var foe in foes) if (foe && foe.Alive)
-        { var target = foe.GetComponent<Room06DuelTarget>(); if (target) target.TryBreakBloodLock(start, hunter.position); }
+        {
+            var target = foe.GetComponent<Room06DuelTarget>();
+            if (target)
+            {
+                target.TryBreakBloodLock(start, hunter.position);
+                // F05=B: Blood Mist Dash pierces enemies and deals blood damage once per crossed foe.
+                if (SegmentDistance(foe.transform.position, start, hunter.position) <= HunterRules.BloodMistHitRadius + .45f)
+                    target.TakeDamage(mistDamage);
+            }
+        }
         Feedback?.Invoke("blood", hunter.position);
         return true;
     }
@@ -401,11 +440,11 @@ public sealed class Room06Combat : MonoBehaviour
     public bool TryHeal(bool regeneration)
     {
         if (!Available || story.State.hp >= story.MaxHP) return false;
-        if (regeneration && (Time.time < regenReady || story.State.bp < 9))
-        { story.Notify(L("Blood regeneration requires 9 BP and a ready skill.", "血能再生需要 9 点血能，且技能冷却已结束。")); return false; }
+        if (regeneration && (Time.time < regenReady || story.State.bp < HunterRules.RegenCost))
+        { story.Notify(L("Blood regeneration requires " + HunterRules.RegenCost + " BP and a ready skill.", "血能再生需要 " + HunterRules.RegenCost + " 点血能，且技能冷却已结束。")); return false; }
         if (!regeneration && (story.Fallen || story.State.potions < 1))
         { story.Notify(story.Fallen ? L("Fallen blood rejects tinctures.", "堕落之血排斥药剂。") : L("No tinctures remain.", "药剂已用尽。")); return false; }
-        float duration = regeneration ? 1.2f : .9f;
+        float duration = regeneration ? HunterRules.RegenChannelDuration : HunterRules.PotionChannelDuration;
         if (!StartAction(regeneration ? ActionState.Regenerate : ActionState.Drink, duration, "Sword Block")) return false;
         Room06CombatEffect.Ring(hunter.position, .7f, regeneration ? Blood : Gold, duration);
         return true;
@@ -604,17 +643,12 @@ public sealed class Room06Combat : MonoBehaviour
     void SpawnEssence(Vector3 position)
     {
         if (essence) Destroy(essence);
-        essence = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        essence.name = "Blood essence";
-        essence.transform.position = position + Vector3.up * .5f;
-        essence.transform.localScale = new Vector3(.3f, .5f, .3f);
-        essence.GetComponent<Collider>().isTrigger = true;
-        if (bloodBlade) essence.GetComponent<Renderer>().sharedMaterial = bloodBlade;
-        var glow = essence.AddComponent<Light>();
-        glow.type = LightType.Point;
-        glow.range = 2.5f;
-        glow.intensity = 1.5f;
-        glow.color = Blood;
+        essence = new GameObject("Blood essence");
+        essence.transform.position = position + Vector3.up * .55f;
+        var col = essence.AddComponent<SphereCollider>();
+        col.radius = 0.36f;
+        col.isTrigger = true;
+        essenceFx = GothicBloodEssence.Create(essence.transform, Vector3.zero, false, 1.0f);
     }
     public bool UpdateAbsorbHold(bool held, float deltaTime)
     {
@@ -633,11 +667,22 @@ public sealed class Room06Combat : MonoBehaviour
         essenceHold = 0;
         return StartAction(ActionState.Absorb, 1.15f, "Sword Block");
     }
+    float lastPerfectDodgeAt = -10f;
+    public void NotifyPerfectDodge()
+    {
+        if (story == null || story.State == null || Time.time - lastPerfectDodgeAt < .45f) return;
+        lastPerfectDodgeAt = Time.time;
+        story.State.bp = Mathf.Min(story.MaxBP, story.State.bp + 6);
+        story.Notify(L("Perfect dodge! +6 BP.", "完美闪避！血能 +6。"));
+    }
+    void OnPerfectDodge(Vector3 pos) => NotifyPerfectDodge();
+
     public bool CanAbsorb() => essence && story.State.essencePresent && !story.State.essenceConsumed &&
         Flat(hunter.position - essence.transform.position).magnitude <= 1.8f &&
         LineClear(hunter.position, essence.transform.position, false);
     void OnDestroy()
     {
+        if (Fighter) Fighter.PerfectDodged -= OnPerfectDodge;
         ClearEncounter();
         if (essence) Destroy(essence);
         if (ownsSkills) Destroy(skills);

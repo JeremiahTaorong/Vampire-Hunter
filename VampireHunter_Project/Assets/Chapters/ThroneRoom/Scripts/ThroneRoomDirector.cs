@@ -24,6 +24,10 @@ public partial class ThroneRoomDirector : MonoBehaviour
     public bool StanceChosen { get; private set; }
     public bool IsEnding => stage == ChapterStage.Ending;
     public float EffectiveCorruption => Mathf.Clamp(startingCorruption + pendingCorruption, 0f, 100f);
+    public bool TemporaryFallen => !FallenBeforeDialogue && stage == ChapterStage.BossFight && EffectiveCorruption >= fallenThreshold;
+    public bool IsFallen => FallenBeforeDialogue || TemporaryFallen;
+    public int AltarVow { get; private set; }
+    bool temporaryFallenAnnounced;
 
     int startingPotions = 2;
     float pendingCorruption;
@@ -35,7 +39,7 @@ public partial class ThroneRoomDirector : MonoBehaviour
     ThroneRoomCamera chapterCamera;
     public bool IsAltarInteraction => lockConfirmationOpen || stage==ChapterStage.FinalDialogue || returningToCombat;
     public bool InteractionLocksPlayer => stage == ChapterStage.Defeated
-        || IsEnding || IsOpeningDialogue || IsAltarInteraction || IsAwakeningCinematic || FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput
+        || IsEnding || IsOpeningDialogue || IsAltarInteraction || IsAwakeningCinematic || FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.IsOpen
         || CinematicChapterReveal.BlocksInput || Time.frameCount == interactionOpenedFrame || (chapterCamera != null && chapterCamera.IsTransitioning);
     int loreCluesRead;
     string message = "The mentor waits beneath the throne.";
@@ -64,15 +68,36 @@ public partial class ThroneRoomDirector : MonoBehaviour
         if (CourtyardSave.HasSelectedRun)
         {
             var run = CourtyardSave.Read();
-            fragmentsCollected = run.ritualFragment ? 1 : 0;
-            fallenThreshold = DemoChapterRun.FallenThreshold;
+            var unified = UnifiedGameState.LoadCurrent();
+            if (run.ritualFragment) unified.fragmentCrypt = true;
+            // Standalone Chapter 8 test defaults to 3 fragments; normal playthrough uses actual 0-3 count.
+            fragmentsCollected = run.chapterTest && unified.FragmentCount == 0 ? 3 : unified.FragmentCount;
+            fallenThreshold = HunterRules.FallenThreshold;
+            AltarVow = unified.chapelAltarVow;
+            startingPotions = Mathf.Clamp(unified.potions, 0, HunterRules.MaxPotions);
             if (run.arrival != null && run.resumeChapter == 8)
             {
                 startingCorruption = run.arrival.committedC;
                 preBossPermanentFallen = run.arrival.permanentFallen;
-                startingPotions = run.arrival.potions;
-                if (player) player.RestoreArrival(run.arrival.hp, run.arrival.bp);
+                startingPotions = Mathf.Clamp(run.arrival.potions, 0, HunterRules.MaxPotions);
+                if (run.arrival.altarVow != 0) AltarVow = run.arrival.altarVow;
+                if (player)
+                {
+                    player.ApplyFormStats(AltarVow, false, preBossPermanentFallen);
+                    player.potions = startingPotions;
+                    player.RestoreArrival(run.arrival.hp, run.arrival.bp);
+                }
             }
+            else if (player)
+            {
+                player.ApplyFormStats(AltarVow, false, preBossPermanentFallen);
+                player.potions = startingPotions;
+            }
+        }
+        else if (player)
+        {
+            player.ApplyFormStats(AltarVow, false, preBossPermanentFallen);
+            player.potions = startingPotions;
         }
         if (preBossPermanentFallen || startingCorruption >= fallenThreshold) startingCorruption = 100f;
         if (RestoreLockedFinale()) return;
@@ -126,7 +151,7 @@ public partial class ThroneRoomDirector : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) RetryDuel();
             return;
         }
-        if (FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput) return;
+        if (FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.IsOpen) return;
         messageTimer -= Time.deltaTime;
 
         if(returningToCombat || Time.frameCount==interactionOpenedFrame)return;
@@ -138,6 +163,39 @@ public partial class ThroneRoomDirector : MonoBehaviour
         }
         if(stage==ChapterStage.Preparation)
         {
+            if (!lockConfirmationOpen && !FinalArenaLocked && Input.GetKeyDown(KeyCode.L))
+            {
+                var unified = UnifiedGameState.LoadCurrent();
+                unified.infected = true;
+                unified.holyWaterUnlocked = true;
+                unified.silverDashUnlocked = true;
+                unified.bloodBurstUnlocked = true;
+                unified.bloodMistUnlocked = true;
+                unified.committedC = Mathf.RoundToInt(startingCorruption);
+                unified.permanentFallen = preBossPermanentFallen;
+                if (player) unified.potions = player.potions;
+                UnifiedGameState.SaveCurrent();
+                SkillLoadoutOverlay.Ensure().Open(false, () =>
+                {
+                    startingCorruption = UnifiedGameState.LoadCurrent().committedC;
+                });
+                return;
+            }
+            if (!lockConfirmationOpen && Input.GetKeyDown(KeyCode.Alpha3))
+            {
+                var unified = UnifiedGameState.LoadCurrent();
+                unified.infected = true;
+                unified.committedC = Mathf.RoundToInt(startingCorruption);
+                unified.permanentFallen = preBossPermanentFallen;
+                if (unified.TryUsePurificationRelic(false, out int reduced, out string en, out string zh))
+                {
+                    startingCorruption = unified.committedC;
+                    UnifiedGameState.SaveCurrent();
+                    ShowMessage(CourtyardText.Get("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+                }
+                else ShowMessage(CourtyardText.Get(en, zh));
+                return;
+            }
             if (!lockConfirmationOpen && !FinalArenaLocked && entryGate != null && player != null)
             {
                 entryGate.OpenOnApproach(player.transform.position);
@@ -154,11 +212,14 @@ public partial class ThroneRoomDirector : MonoBehaviour
 
     void TryReturnToChapel()
     {
+        var unified = UnifiedGameState.LoadCurrent();
         DemoChapterRun.Travel(6, new DemoChapterHandoff
         {
             hp = player.health, bp = player.blood, committedC = Mathf.RoundToInt(startingCorruption),
-            potions = startingPotions, infected = true, permanentFallen = preBossPermanentFallen,
-            burstEquipped = true, mistUnlocked = true
+            potions = player.potions, purificationRelics = unified.purificationRelics,
+            altarVow = AltarVow, infected = true, permanentFallen = preBossPermanentFallen,
+            burstEquipped = true, mistUnlocked = true,
+            slotAIsBlood = unified.slotAIsBlood, slotBIsBlood = unified.slotBIsBlood
         });
     }
 
@@ -292,10 +353,16 @@ public partial class ThroneRoomDirector : MonoBehaviour
 
     public void AddPendingCorruption(float amount)
     {
-        if (FallenBeforeDialogue) return;
+        if (FallenBeforeDialogue || TemporaryFallen) return;
         pendingCorruption = Mathf.Clamp(pendingCorruption + amount, 0f, 100f - startingCorruption);
-        if (EffectiveCorruption >= fallenThreshold)
-            ShowMessage("Corruption critical. Another blood act may make the change permanent.");
+        if (EffectiveCorruption >= fallenThreshold && !temporaryFallenAnnounced)
+        {
+            temporaryFallenAnnounced = true;
+            if (player != null) player.ApplyFormStats(AltarVow, true, false);
+            ShowMessage(CourtyardText.Get(
+                "Temporary Fallen — Blood form active, potions disabled, Max BP +" + HunterRules.TemporaryFallenMaxBPBonus + ".",
+                "临时堕落触发——血形态激活、禁用药剂、血能上限 +" + HunterRules.TemporaryFallenMaxBPBonus + "。"));
+        }
     }
 
     public void ShowMessage(string text, string speaker = null)
@@ -312,6 +379,8 @@ public partial class ThroneRoomDirector : MonoBehaviour
         stage = ChapterStage.Defeated;
         retryAvailableAt = Time.unscaledTime + 0.7f;
         pendingCorruption = 0f;
+        temporaryFallenAnnounced = false;
+        if (player != null) player.ApplyFormStats(AltarVow, false, preBossPermanentFallen);
         defeatedPlayer.StopAllCoroutines();
         if (boss != null) boss.EndCombatOnDefeat();
         foreach (var bolt in FindObjectsOfType<ThroneRoomSilverBolt>()) Destroy(bolt.gameObject);
@@ -356,7 +425,6 @@ public partial class ThroneRoomDirector : MonoBehaviour
         {
             var screen = new Rect(0f, 0f, Screen.width, Screen.height);
             Fill(screen, new Color(0f, 0f, 0f, duelFade));
-            if (arrivalSequence != null) DrawFinalPartTitle(screen);
             return;
         }
         if (IsOpeningDialogue || stage == ChapterStage.FinalDialogue)

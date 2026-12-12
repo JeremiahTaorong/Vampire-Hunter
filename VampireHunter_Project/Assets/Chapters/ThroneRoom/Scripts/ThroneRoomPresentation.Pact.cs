@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.Rendering;
+using VampireCombatTest;
 
 namespace VampireHunter.Finale
 {
@@ -88,15 +89,17 @@ public partial class ThroneRoomPresentation
         }
 
         Vector3 bladeFace = heldDagger.forward * (Vector3.Dot(heldDagger.forward, towardView) >= 0f ? 0.021f : -0.021f);
-        Vector3 bladeStart = heldDagger.position + bladeFace + heldDagger.up * 0.102f;
-        Vector3 bladeEnd = bladeStart + heldDagger.up * (0.46f * ignited);
+        float bladeBase = usesFormalSword ? CombatWeapon.BladeBaseDistance : 0.102f;
+        float bladeLength = usesFormalSword ? CombatWeapon.BladeTipDistance - bladeBase : 0.46f;
+        Vector3 bladeStart = heldDagger.position + bladeFace + heldDagger.up * bladeBase;
+        Vector3 bladeEnd = bladeStart + heldDagger.up * (bladeLength * ignited);
         pactBladeGlow.SetPosition(0, bladeStart);
         pactBladeGlow.SetPosition(1, bladeEnd);
         for (int point = 0; point < pactBladeCore.positionCount; point++)
         {
             float step = Mathf.Min(ignited, point / (float)(pactBladeCore.positionCount - 1));
             float kink = Mathf.Sin(step * Mathf.PI) * Mathf.Sin(step * 16f) * 0.013f;
-            pactBladeCore.SetPosition(point, bladeStart + heldDagger.up * (step * 0.46f) + heldDagger.right * kink);
+            pactBladeCore.SetPosition(point, bladeStart + heldDagger.up * (step * bladeLength) + heldDagger.right * kink);
         }
         pactBladeGlow.startColor = WithAlpha(PactCrimson, ignited * pulse * (0.75f + 0.25f * absorbed));
         pactBladeGlow.endColor = WithAlpha(PactCrimson, ignited * pulse * 0.24f);

@@ -19,8 +19,10 @@ namespace VampireCombatTest
             new Keyframe(.10f,0), new Keyframe(.135f,-26), new Keyframe(.16f,-58), new Keyframe(.18f,-45), new Keyframe(.205f,0),
             new Keyframe(.38f,0), new Keyframe(.40f,-48), new Keyframe(.428f,-76), new Keyframe(.453f,-57), new Keyframe(.48f,0),
             new Keyframe(.645f,0), new Keyframe(.67f,-41), new Keyframe(.695f,-81), new Keyframe(.715f,-63), new Keyframe(.75f,0));
-        public Vector3 BladeBase => sword.TransformPoint(0, .11f, 0);
-        public Vector3 BladeTip => sword.TransformPoint(0, .975f, 0);
+        public const float BladeBaseDistance = .11f;
+        public const float BladeTipDistance = .975f;
+        public Vector3 BladeBase => sword.TransformPoint(0, BladeBaseDistance, 0);
+        public Vector3 BladeTip => sword.TransformPoint(0, BladeTipDistance, 0);
 
         public void Align(float dt)
         {

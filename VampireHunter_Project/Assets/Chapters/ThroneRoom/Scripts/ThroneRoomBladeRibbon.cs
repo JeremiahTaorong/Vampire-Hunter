@@ -1,4 +1,5 @@
 using UnityEngine;
+using VampireCombatTest;
 
 namespace VampireHunter.Finale
 {
@@ -55,7 +56,8 @@ public sealed class ThroneRoomBladeRibbon : MonoBehaviour
         mesh.vertices = vertices;
     }
 
-    public void Sample(Transform blade, bool cutting, bool heavy, bool blood, bool mentor, bool risingCut, bool counter)
+    public void Sample(Transform blade, bool cutting, bool heavy, bool blood, bool mentor, bool risingCut, bool counter,
+        bool usesFormalSword)
     {
         bool hero = !mentor && !blood;
         Color tint = blood ? (mentor ? new Color(1f, 0.10f, 0.22f, 1.18f) : new Color(1f, 0.30f, 0.17f, 1.37f))
@@ -72,8 +74,11 @@ public sealed class ThroneRoomBladeRibbon : MonoBehaviour
         {
             if (count == Capacity) DropOldest();
             int next = (first + count) % Capacity;
-            basePositions[next] = blade.position + blade.up * (heavy || blood || hero ? 0.13f : 0.26f);
-            tipPositions[next] = blade.position + blade.up * (heavy || blood ? 0.79f : hero ? (counter ? 0.87f : 0.71f) : 0.64f);
+            float baseDistance = usesFormalSword ? CombatWeapon.BladeBaseDistance : (heavy || blood || hero ? 0.13f : 0.26f);
+            float tipDistance = usesFormalSword ? CombatWeapon.BladeTipDistance
+                : (heavy || blood ? 0.79f : hero ? (counter ? 0.87f : 0.71f) : 0.64f);
+            basePositions[next] = blade.position + blade.up * baseDistance;
+            tipPositions[next] = blade.position + blade.up * tipDistance;
             recordedAt[next] = now;
             count++;
         }

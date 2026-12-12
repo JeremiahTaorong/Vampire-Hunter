@@ -312,7 +312,7 @@ public sealed partial class FieldNotesJournal
             rows.Add(("crypt", CourtyardText.Get("Ch. III · The Crypt & Ritual", "第三章 · 地下墓穴与血祭"),
                 false, (Has("room05.fragment") && Has("room05.witness")) || (crypt && crypt.progress != null && crypt.progress.fragment && crypt.progress.survivorHeard) ? "✓" : null));
         if (ShowChapelEntry)
-            rows.Add(("chapel", CourtyardText.Get("Ch. IV · The Ruined Chapel", "第四章 · 残破礼拜堂"),
+            rows.Add(("chapel", CourtyardText.Get("Ch. V · The Ruined Chapel", "第五章 · 残破礼拜堂"),
                 false, (chapel && chapel.Story && chapel.Story.State.sealBroken) || Has("room06.seal") ? "✓" : null));
         if (ShowThroneEntry)
             rows.Add(("throne", CourtyardText.Get("Finale · The Throne Room", "终章 · 王座大厅"),
@@ -612,7 +612,7 @@ public sealed partial class FieldNotesJournal
 
     float DrawRightChapel(float w)
     {
-        float y = DrawRightTitle(w, CourtyardText.Get("Chapter IV · Ruined Chapel", "第四章 · 残破礼拜堂"));
+        float y = DrawRightTitle(w, CourtyardText.Get("Chapter V · Ruined Chapel", "第五章 · 残破礼拜堂"));
         var st = chapel && chapel.Story ? chapel.Story.State : null;
         bool recordDone = (st != null && st.recordRead) || Has("room06.record");
         bool mistDone = (st != null && st.mistUnlocked) || Has("room06.mist");

@@ -99,8 +99,17 @@ public sealed partial class Room06Motion
         CaptureCursor(false);
     }
 
+    public DemoCamera DemoView { get; private set; }
+    public void BindDemoCamera(DemoCamera cam) => DemoView = cam;
     public void CaptureCursor(bool value)
     {
+        if (DemoView)
+        {
+            if (value) DemoView.CaptureMouse();
+            else DemoView.ReleaseMouse(false);
+            captured = value;
+            return;
+        }
         if (value && !captured) lookAfter = Time.unscaledTime + .08f;
         captured = value;
         Cursor.lockState = value ? CursorLockMode.Locked : CursorLockMode.None;
@@ -170,7 +179,8 @@ public sealed partial class Room06Motion
     }
     bool ReceiveAttack(CombatFighter attacker, float amount, bool heavy, bool unblockable)
     {
-        if (IsInvulnerable || health <= 0 || ChapterCombat.InputBlocked) return false;
+        if (health <= 0 || ChapterCombat.InputBlocked) return false;
+        if (IsInvulnerable) { ChapterCombat.NotifyPerfectDodge(); return false; }
         if (!unblockable && attacker && DeflectMelee(attacker.transform)) return false;
         TakeDamage(Mathf.CeilToInt(amount), attacker ? attacker.transform : null);
         return true;
@@ -186,27 +196,53 @@ public sealed partial class Room06Motion
         facing = direction.normalized; invulnerableTimer = .16f;
         return true;
     }
+    bool burstWindingUp;
     public bool TryBloodBurst()
     {
-        if (!ChapterCombat || !ChapterCombat.CameraEncounterActive || !CanStartAttack() ||
+        if (!ChapterCombat || !ChapterCombat.CameraEncounterActive || !CanStartAttack() || burstWindingUp ||
             (presentationPose && presentationPose.IsAttacking) || bloodBurstCooldown > 0) return false;
         int cost = ChapterStory.BloodBurstCost;
         if (blood < cost) { director.ShowMessage(Room06Localization.Pick("Not enough BP for Blood Burst.", "血能不足，无法施放血潮。")); return false; }
+        int sequence = ++attackSequence;
+        StartCoroutine(WindupAndReleaseBloodBurst(sequence));
+        return true;
+    }
+
+    System.Collections.IEnumerator WindupAndReleaseBloodBurst(int sequence)
+    {
+        burstWindingUp = true;
+        Room06CombatEffect.Ring(transform.position, 1.1f, new Color(1f, .12f, .28f), HunterRules.BloodBurstWindup);
+        float started = Time.time;
+        while (Time.time - started < HunterRules.BloodBurstWindup)
+        {
+            if (sequence != attackSequence || health <= 0 || IsDodging || IsLeaping || (Fighter && Fighter.State == CombatState.Hurt))
+            {
+                // R46/R47: Interrupted before Release => zero BP, zero C, zero CD.
+                burstWindingUp = false;
+                yield break;
+            }
+            yield return null;
+        }
+        burstWindingUp = false;
+        if (sequence != attackSequence || health <= 0 || !ChapterCombat || !ChapterCombat.CameraEncounterActive) yield break;
+        int cost = ChapterStory.BloodBurstCost;
+        if (blood < cost) yield break;
         bool empowered = UsesBloodPact;
-        blood -= cost; bloodBurstCooldown = 4.5f;
-        int corruption = empowered ? 15 : 12;
+        blood -= cost;
+        bloodBurstCooldown = HunterRules.BloodBurstCooldown;
+        int corruption = empowered ? HunterRules.BloodBurstPactCorruption : HunterRules.BloodBurstCorruption;
         director.AddPendingCorruption(corruption);
-        ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f,.09f,.28f,1.55f), 6.8f,.39f);
-        if (empowered) ThroneRoomDuelBurst.GroundWave(transform.position,new Color(1f,.48f,.24f,1.14f),4.4f,.29f);
+        ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f, .09f, .28f, 1.55f), HunterRules.BloodBurstRadius, .39f);
+        if (empowered) ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f, .48f, .24f, 1.14f), 4.4f, .29f);
+        float damage = ChapterCombat.ScalePlayerDamage(empowered ? HunterRules.BloodBurstPactDamage : HunterRules.BloodBurstDamage);
         foreach (var enemy in ChapterCombat.Enemies)
         {
-            if (!enemy || !enemy.Alive || HorizontalDistance(transform.position, enemy.transform.position) > 7f ||
+            if (!enemy || !enemy.Alive || HorizontalDistance(transform.position, enemy.transform.position) > HunterRules.BloodBurstRadius ||
                 !ChapterCombat.VisibleBetween(transform.position, enemy.transform.position)) continue;
             var target = enemy.GetComponent<Room06DuelTarget>();
-            if (target) target.TakeDamage(empowered ? 42f : 34f);
+            if (target) target.TakeDamage(damage);
         }
         ChapterCombat.EmitFeedback("blood", transform.position);
-        director.ShowMessage(Room06Localization.Pick("Blood Burst · BP −25", "血潮 · 血能 −25"));
-        return true;
+        director.ShowMessage(Room06Localization.Pick("Blood Burst · BP −" + cost, "血爆 · 血能 −" + cost));
     }
 }

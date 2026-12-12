@@ -21,8 +21,8 @@ public sealed class Room06CombatSkills : ScriptableObject
             this.reach = reach;
         }
     }
-    public Cast holyWater = new Cast("Holy Water", 28, 0, 0, 3.2f, .3f, 2.4f);
-    public Cast bloodBurst = new Cast("Blood Burst", 34, 25, 12, 4.5f, 0, 7f);
-    public Cast silverDash = new Cast("Silver Dash", 24, 0, 0, 2.5f, .14f, 4.2f);
-    public Cast bloodMist = new Cast("Blood Mist Dash", 0, 20, 8, 0, 0, 3f);
+    public Cast holyWater = new Cast("Holy Water", (int)HunterRules.HolyWaterDamage, 0, 0, HunterRules.HolyWaterCooldown, HunterRules.HolyWaterWindup, HunterRules.HolyWaterRadius);
+    public Cast bloodBurst = new Cast("Blood Burst", (int)HunterRules.BloodBurstDamage, HunterRules.BloodBurstCost, HunterRules.BloodBurstCorruption, HunterRules.BloodBurstCooldown, HunterRules.BloodBurstWindup, HunterRules.BloodBurstRadius);
+    public Cast silverDash = new Cast("Silver Dash", (int)HunterRules.SilverDashDamage, 0, 0, HunterRules.SilverDashCooldown, .14f, HunterRules.SilverDashDistance);
+    public Cast bloodMist = new Cast("Blood Mist Dash", (int)HunterRules.BloodMistDamage, HunterRules.BloodMistCost, HunterRules.BloodMistCorruption, HunterRules.BloodMistCooldown, 0, HunterRules.BloodMistDistance);
 }

@@ -6,6 +6,8 @@ public sealed class OrbitUnderstoryVisibility : MonoBehaviour
 {
     public Transform hunter;
     public Transform[] plants;
+    [SerializeField, Min(.01f)] float updateInterval = .1f;
+    float nextUpdate;
 
     Bounds[] bounds;
     Renderer[][] renderers;
@@ -27,7 +29,12 @@ public sealed class OrbitUnderstoryVisibility : MonoBehaviour
         }
     }
 
-    void LateUpdate() => Refresh();
+    void LateUpdate()
+    {
+        if (Time.time < nextUpdate) return;
+        nextUpdate = Time.time + updateInterval;
+        Refresh();
+    }
 
     public void Refresh()
     {

@@ -437,7 +437,7 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
             shards = new GameObject[Mathf.Clamp(fragments, 0, 3)];
             for (int i = 0; i < shards.Length; i++)
             {
-                shards[i] = Prop("Cure fragment", PrimitiveType.Cube, Vector3.zero, new Vector3(0.058f, 0.084f, 0.035f), glass, effects.transform);
+                shards[i] = GothicRelicModels.CreateCureFragment(effects.transform, Vector3.zero, false, 0.28f);
                 shards[i].SetActive(false);
             }
         }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using VampireCombatTest;
 
 namespace VampireHunter.Finale
 {
@@ -89,7 +90,9 @@ public partial class ThroneRoomPresentation : MonoBehaviour
     {
         if (heldDagger == null || !heldDagger.gameObject.activeInHierarchy) return point;
         Vector3 blade = heldDagger.up;
-        float distance = Mathf.Clamp(Vector3.Dot(point - heldDagger.position, blade), 0.08f, 0.57f);
+        float baseDistance = usesFormalSword ? CombatWeapon.BladeBaseDistance : 0.08f;
+        float tipDistance = usesFormalSword ? CombatWeapon.BladeTipDistance : 0.57f;
+        float distance = Mathf.Clamp(Vector3.Dot(point - heldDagger.position, blade), baseDistance, tipDistance);
         return heldDagger.position + blade * distance;
     }
     float guardStarted=-10f,guardUntil=-10f;
@@ -203,32 +206,7 @@ public partial class ThroneRoomPresentation : MonoBehaviour
             swordArc.enabled=false;
         }
         ConfigureTorch();
-        Mesh blade=Resources.Load<Mesh>("Combat/HunterDagger");
-        Material steel=Resources.Load<Material>("Combat/HunterSteel");
-        if(blade!=null && rightHand!=null)
-        {
-            GameObject weapon=new GameObject("Held Imported Steel Dagger");
-            weapon.transform.SetParent(transform,false);
-            weapon.AddComponent<MeshFilter>().sharedMesh=blade;
-            weapon.AddComponent<MeshRenderer>().sharedMaterial=steel;
-            heldDagger=weapon.transform;
-            bladeRibbon = ThroneRoomBladeRibbon.Create(transform);
-            daggerHandOffset=Quaternion.Inverse(rightHand.rotation)*transform.rotation*Quaternion.Euler(0,0,-15f);
-            daggerGrip = rightHand.Find("Dagger Grip");
-            CacheGripBones();
-            if (daggerGrip != null)
-            {
-                daggerHandOffset = daggerGrip.localRotation;
-                foreach (var skin in dodgeSkins)
-                {
-                    if (skin.sharedMesh == null) continue;
-                    daggerGripShape = skin.sharedMesh.GetBlendShapeIndex("Close Dagger Grip");
-                    if (daggerGripShape < 0) continue;
-                    daggerGripSkin = skin;
-                    break;
-                }
-            }
-        }
+        CreateHeldWeapon();
         if(mentor && director != null && director.stage != ThroneRoomDirector.ChapterStage.BossFight)
         {
             if(controller!=null)controller.enabled=false;
@@ -302,7 +280,8 @@ public partial class ThroneRoomPresentation : MonoBehaviour
             ApplyEndingPose();
             return;
         }
-        if (mentor && !animatedFootingCached && daggerGrip != null && leftFoot != null && rightFoot != null
+        bool authoredMentor = UsesMentorMotion;
+        if (mentor && !authoredMentor && !animatedFootingCached && daggerGrip != null && leftFoot != null && rightFoot != null
             && animator.GetCurrentAnimatorStateInfo(0).IsName("Idle"))
         {
             // The vampire's source feet are posed. Use the retargeted idle as the planted baseline.
@@ -311,7 +290,7 @@ public partial class ThroneRoomPresentation : MonoBehaviour
             rightRestRotation = inverseHeading * rightFoot.rotation;
             animatedFootingCached = true;
         }
-        if(poseHandler!=null)
+        if(poseHandler!=null && !authoredMentor)
         {
             poseHandler.GetHumanPose(ref handPose);
             foreach (int index in curlMuscles) handPose.muscles[index] = mentor && !readyForCombat ? -0.15f : -0.92f;
@@ -320,39 +299,12 @@ public partial class ThroneRoomPresentation : MonoBehaviour
             poseHandler.SetHumanPose(ref handPose);
         }
         if(mentor)PoseMentor();
-        SampleFootworkMotion();
-        bool followClip = InDuelLocomotion;
-        bool authoredGuard = PlaysMentorBlock;
+        bool authoredGuard = authoredMentor || PlaysMentorBlock;
         bool authoredLeap = PlaysMentorJumpChop;
-        bool authoredSlash = PlaysGroundSlash || PlaysMentorCleave || authoredLeap;
+        bool authoredSlash = authoredMentor || PlaysGroundSlash || PlaysMentorCleave || authoredLeap;
         bool authoredWeaponPose = authoredSlash || authoredGuard;
-        if ((followClip || (authoredWeaponPose && !InLeap)) && feetPlanted)
-        {
-            // A cancel or strike starts with the boots where the full-body clip left them.
-            leftPlant.position = leftFoot.position;
-            rightPlant.position = rightFoot.position;
-            leftPlant.heading = rightPlant.heading = transform.rotation;
-            steppingFoot = 0;
-        }
-        else PrepareFootstep();
-        if (mentor && UsesDuelFootwork)
-        {
-            if (!authoredWeaponPose)
-            {
-                PoseMentorTorso();
-                PoseMentorMovement();
-            }
-            BlendMentorReadyPose(followClip);
-        }
-        if (!authoredSlash) PoseHunterAttack();
-        if (!authoredGuard) PoseGuard();
-        PoseDodge();
-        PoseHitReaction();
-        if (!authoredLeap) PoseLeap();
-        if (!authoredLeap && !Airborne && !followClip && (!authoredWeaponPose || InLeap)) PoseFootwork();
-        if (UsesDuelFootwork && IsDodging) PoseCombatRoll();
-        if (mentor || !authoredSlash) BlendActionTransition();
-        else lastAction = -1;
+        if (!authoredMentor) ApplyDuelPose(authoredGuard, authoredLeap, authoredSlash, authoredWeaponPose);
+        else SettleMentorAerialLanding();
         if(!mentor)PoseTorchBearer();
         float pactPose = BloodPactPoseWeight;
         PoseBloodPactTransfer(pactPose);
@@ -435,7 +387,7 @@ public partial class ThroneRoomPresentation : MonoBehaviour
                     soundedSwing = true;
                     ThroneRoomSound.Swing(heldDagger.position, heavySwing);
                 }
-                if (bladeRibbon != null) bladeRibbon.Sample(heldDagger, cutting, heavySwing, bloodSwing, mentor, heroReturnCut, counterSwing);
+                if (bladeRibbon != null) bladeRibbon.Sample(heldDagger, cutting, heavySwing, bloodSwing, mentor, heroReturnCut, counterSwing, usesFormalSword);
                 if (cutting && strikeAge >= 0.20f && !releasedSweep && UsesDuelFootwork)
                 {
                     releasedSweep = true;
@@ -462,6 +414,39 @@ public partial class ThroneRoomPresentation : MonoBehaviour
         hitStarted=Time.time;parrying=parry;
         if(parry)PrepareGuard(0.26f);
         FreezePose(parry?0.035f:0.045f);
+    }
+
+    void ApplyDuelPose(bool authoredGuard, bool authoredLeap, bool authoredSlash, bool authoredWeaponPose)
+    {
+        SampleFootworkMotion();
+        bool followClip = InDuelLocomotion;
+        if ((followClip || (authoredWeaponPose && !InLeap)) && feetPlanted)
+        {
+            // A cancel or strike starts with the boots where the full-body clip left them.
+            leftPlant.position = leftFoot.position;
+            rightPlant.position = rightFoot.position;
+            leftPlant.heading = rightPlant.heading = transform.rotation;
+            steppingFoot = 0;
+        }
+        else PrepareFootstep();
+        if (mentor && UsesDuelFootwork)
+        {
+            if (!authoredWeaponPose)
+            {
+                PoseMentorTorso();
+                PoseMentorMovement();
+            }
+            BlendMentorReadyPose(followClip);
+        }
+        if (!authoredSlash) PoseHunterAttack();
+        if (!authoredGuard) PoseGuard();
+        PoseDodge();
+        PoseHitReaction();
+        if (!authoredLeap) PoseLeap();
+        if (!authoredLeap && !Airborne && !followClip && (!authoredWeaponPose || InLeap)) PoseFootwork();
+        if (UsesDuelFootwork && IsDodging) PoseCombatRoll();
+        if (mentor || !authoredSlash) BlendActionTransition();
+        else lastAction = -1;
     }
 
     void PoseWeaponGrip(Vector3 grip,Quaternion weaponRotation)
@@ -1009,7 +994,7 @@ public partial class ThroneRoomPresentation : MonoBehaviour
         lower.rotation=Quaternion.FromToRotation(end.position-lower.position,reachable-lower.position)*lower.rotation;
     }
 
-    void OnDisable(){lastAction=-1;transitionPelvis=Vector3.zero;RestoreBasePose();if(bladeRibbon!=null)bladeRibbon.Clear();if(animatorFrozen&&animator!=null)animator.speed=savedAnimatorSpeed;animatorFrozen=false;}
+    void OnDisable(){lastAction=-1;transitionPelvis=Vector3.zero;RestoreBasePose();ReleaseMentorMotion();if(bladeRibbon!=null)bladeRibbon.Clear();if(animatorFrozen&&animator!=null)animator.speed=savedAnimatorSpeed;animatorFrozen=false;}
     void OnDestroy()
     {
         if (poseHandler != null) poseHandler.Dispose();

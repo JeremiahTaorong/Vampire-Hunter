@@ -7,6 +7,7 @@ public sealed partial class Room06World
         Marker("spawn",Spawn); Marker("checkpoint",Checkpoint); Marker("font",Font);
         Marker("altar",Altar); Marker("record",Record); Marker("training",Training);
         Marker("barrier",Barrier); Marker("bell",BellExit); Marker("throne",MainExit); Marker("return",ReturnExit);
+        Marker("cureFragment",CureFragment); Marker("purificationRelic",PurificationRelic);
         DoorHitBox("bell",P(-.77f,1.53f,.35f),P(.25f,3.06f,2.17f));
         DoorHitBox("throne",P(0,1.78f,1.23f),P(2.66f,3.56f,.30f));
         DoorHitBox("return",P(0,.13f,-.26f),P(2.02f,.26f,1.08f));
@@ -112,6 +113,14 @@ public sealed partial class Room06World
         m.FrameAt(MainExit);
         Candles(m,P(-1.75f,0,.04f),5); Candles(m,P(1.75f,0,.04f),6);
         m.FrameAt(ReturnExit);
+        // Antidote Fragment 3/3 in the shadowed alcove corner beside the collapsed bell stair.
+        GothicRelicModels.CreateCureFragment(targets["cureFragment"], Vector3.zero, true, 1.0f);
+        Solid("Chapel cure fragment",CureFragment+Vector3.up*.42f,P(.65f,.85f,.65f),site:"cureFragment");
+
+        // Carryable Purification Relic (R13) in the eastern vestry back corner.
+        GothicRelicModels.CreatePurificationRelic(targets["purificationRelic"], Vector3.zero, true, 1.0f);
+        Solid("Consecrated ash reliquary",PurificationRelic+Vector3.up*.38f,P(.62f,.76f,.62f),site:"purificationRelic");
+
         Commit(m,"Rite furnishings • font, covenant, record and practice stand");
         BuildSeal();
     }

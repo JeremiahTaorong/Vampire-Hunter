@@ -5,21 +5,21 @@ using UnityEngine;
 [DefaultExecutionOrder(-80)]
 public sealed class Room06Story : MonoBehaviour
 {
-    public const int FallenThreshold = DemoChapterRun.FallenThreshold;
-    public const int CorruptionMax = 100;
-    public const int MistCost = 20;
+    public const int FallenThreshold = HunterRules.FallenThreshold;
+    public const int CorruptionMax = HunterRules.CorruptionMax;
+    public const int MistCost = HunterRules.BloodMistCost;
     private const int FontPurification = 18;
 
     public Room06StoryState State { get; private set; }
     public int PendingC { get; set; }
     public bool TemporaryFallen { get; set; }
     public bool Fallen => TemporaryFallen || State.permanentFallen;
-    public int MaxHP => 100 + (State.altar == 1 ? (State.permanentFallen ? 8 : 12) : 0);
-    public int MaxBP => 50 + (State.altar == 2 ? 18 : 0) + (Fallen ? 20 : 0);
-    public int BloodMistCost => SkillRules ? SkillRules.bloodMist.bp : MistCost;
-    public int BloodMistCorruption => SkillRules ? SkillRules.bloodMist.corruption : 8;
-    public int BloodBurstCost => SkillRules ? SkillRules.bloodBurst.bp : 25;
-    public int BloodBurstCorruption => SkillRules ? SkillRules.bloodBurst.corruption : 12;
+    public int MaxHP => HunterRules.ComputeMaxHP(State.altar, State.permanentFallen);
+    public int MaxBP => HunterRules.ComputeMaxBP(State.altar, TemporaryFallen, State.permanentFallen);
+    public int BloodMistCost => HunterRules.BloodMistCost;
+    public int BloodMistCorruption => HunterRules.BloodMistCorruption;
+    public int BloodBurstCost => HunterRules.BloodBurstCost;
+    public int BloodBurstCorruption => HunterRules.BloodBurstCorruption;
     public Vector3 CheckpointPosition => State.mistUnlocked ? new Vector3(0, 0, 5) :
         State.checkpointActive ? Room06World.Checkpoint : Room06World.Spawn;
     public string EncounterTitle
@@ -40,6 +40,10 @@ public sealed class Room06Story : MonoBehaviour
     public string Text { get; private set; } = "";
     public string[] Choices { get; private set; } = Array.Empty<string>();
     public bool IsModal => options.Length > 0;
+    // Transient presentation cues: never serialized into chapter progress or inferred from translated text.
+    public string PresentationContext { get; private set; } = "";
+    public int PresentationPage { get; private set; }
+    public int PresentationRevision { get; private set; }
     public event Action<string> Message;
     public event Action<string> TravelRequested;
     public event Action TrialRequested;
@@ -135,6 +139,13 @@ public sealed class Room06Story : MonoBehaviour
         Text = body;
         options = next;
         Choices = Array.ConvertAll(next, option => option.label);
+        PresentationRevision++;
+    }
+
+    private void Present(string context, int page = 0)
+    {
+        PresentationContext = context;
+        PresentationPage = page;
     }
 
     public void Close()
@@ -143,6 +154,8 @@ public sealed class Room06Story : MonoBehaviour
         Text = "";
         options = Array.Empty<Option>();
         Choices = Array.Empty<string>();
+        Present("");
+        PresentationRevision++;
     }
 
     public void Choose(int zeroBased)
@@ -156,9 +169,10 @@ public sealed class Room06Story : MonoBehaviour
     public void OpenArrival()
     {
         if (State.arrivalSeen || IsModal) return;
+        Present("arrival");
         State.arrivalSeen = true;
         Save();
-        Show("Chapter V   /   Broken Faith",
+        Show("Chapter V   /   Ruined Chapel",
             "The stairs climb out of the ritual hall. Above them, winter light spills through a broken rose window. " +
             "Beneath the altar lies a wet coat, cut for a hunter. You know the stitch inside its collar.\n\n" +
             "Elias came here after the infection. Find out why he left.",
@@ -173,6 +187,7 @@ public sealed class Room06Story : MonoBehaviour
             Notify(Room06Localization.Pick("Defeat the remaining enemies before examining the chapel.", "击败剩余敌人后才能调查礼拜堂。"));
             return;
         }
+        Present(id);
         switch (id)
         {
             case "checkpoint": Checkpoint(); break;
@@ -183,6 +198,8 @@ public sealed class Room06Story : MonoBehaviour
             case "vestry": ReadClue(false); break;
             case "cacheWest": SupplyCache(true); break;
             case "cacheSouth": SupplyCache(false); break;
+            case "cureFragment": CollectCureFragment(); break;
+            case "purificationRelic": CollectPurificationRelic(); break;
             case "training": Training(); break;
             case "bell": Tower(); break;
             case "throne": Throne(); break;
@@ -255,11 +272,66 @@ public sealed class Room06Story : MonoBehaviour
     private void ClaimSupply(bool west)
     {
         if (State.combatInProgress || (west ? State.cacheWestTaken : State.cacheSouthTaken)) return;
-        if (west) State.cacheWestTaken = true;
-        else State.cacheSouthTaken = true;
-        if (State.potions < int.MaxValue) State.potions++;
+        string id = west ? "room06.cacheWest" : "room06.cacheSouth";
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.potions = State.potions;
+        if (unified.TryClaimPotion(id, out bool storedAsPending))
+        {
+            if (west) State.cacheWestTaken = true;
+            else State.cacheSouthTaken = true;
+            State.potions = unified.potions;
+            UnifiedGameState.SaveCurrent();
+            Save();
+            Notify(Room06Localization.Pick("One tincture added (" + State.potions + "/" + HunterRules.MaxPotions + "). This supply chest is now empty.",
+                "获得一瓶药剂（" + State.potions + "/" + HunterRules.MaxPotions + "）。此补给箱已空。"));
+        }
+        else if (storedAsPending)
+        {
+            UnifiedGameState.SaveCurrent();
+            Notify(Room06Localization.Pick("Satchel full (" + HunterRules.MaxPotions + "/" + HunterRules.MaxPotions + "). Eligibility saved—return here after drinking a tincture.",
+                "药剂已满（" + HunterRules.MaxPotions + "/" + HunterRules.MaxPotions + "），已保留领取资格，消耗药剂后可返回领取一次。"));
+        }
+    }
+
+    private void CollectCureFragment()
+    {
+        var unified = UnifiedGameState.LoadCurrent();
+        if (unified.fragmentChapel)
+        {
+            Show(Room06Localization.Pick("Empty alcove", "空壁龛"),
+                Room06Localization.Pick("You already took the cure fragment from this alcove.", "你已经取走了这个角落里的解药碎片。"),
+                new Option(Room06Localization.Pick("Leave", "离开")));
+            return;
+        }
+        unified.fragmentChapel = true;
+        unified.MarkClaimed("room06.cure_fragment");
+        UnifiedGameState.SaveCurrent();
+        FieldNotesJournal.Ensure().Record("room06.fragment");
         Save();
-        Notify(Room06Localization.Pick("One tincture added. This supply chest is now empty.", "获得一瓶药剂。此补给箱已空。"));
+        Show(Room06Localization.Pick("Hunter's cure fragment", "猎人的解药碎片"),
+            Room06Localization.Pick("Beneath the collapsed bell stair lies a sealed crystal vial marked with Elias's early seal.\n\nCure fragments held: " + unified.FragmentCount + "/3.",
+                "坍塌的钟楼阶梯角落藏着一只封印完好的水晶药瓶，刻有 Elias Voss 早年的猎人印记。\n\n当前已收集解药碎片：" + unified.FragmentCount + "/3。"),
+            new Option(Room06Localization.Pick("Keep the fragment", "收好碎片")));
+    }
+
+    private void CollectPurificationRelic()
+    {
+        var unified = UnifiedGameState.LoadCurrent();
+        if (unified.HasClaimed("room06.purification_relic"))
+        {
+            Show(Room06Localization.Pick("Empty reliquary", "空圣物盒"),
+                Room06Localization.Pick("The consecrated ash has already been taken.", "盒中的洁净圣灰已经被取走。"),
+                new Option(Room06Localization.Pick("Leave", "离开")));
+            return;
+        }
+        unified.MarkClaimed("room06.purification_relic");
+        unified.purificationRelics++;
+        UnifiedGameState.SaveCurrent();
+        Save();
+        Show(Room06Localization.Pick("Consecrated ash", "便携净化圣物 · 洁净圣灰"),
+            Room06Localization.Pick("A small silver box of consecrated ash survived in the vestry corner.\n\nPress [3] or [L] outside combat to purge " + HunterRules.PurificationRelicReduction + " Corruption (one-time use).",
+                "圣器室深处角落里残留着一盒洁净圣灰。\n\n非战斗状态下按 [3] 或在 [L] 界面使用，可永久清除 " + HunterRules.PurificationRelicReduction + " 点腐化（消耗品）。"),
+            new Option(Room06Localization.Pick("Store in satchel", "收入行囊")));
     }
 
     private void Font()
@@ -315,7 +387,12 @@ public sealed class Room06Story : MonoBehaviour
     {
         if (State.altar != 0 || State.combatInProgress || (vow == 1 && State.permanentFallen)) return;
         State.altar = vow;
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.chapelAltarVow = vow;
         AddCorruption(vow == 1 ? -8 : 12);
+        unified.committedC = State.committedC;
+        unified.permanentFallen = State.permanentFallen;
+        UnifiedGameState.SaveCurrent();
         Notify(vow == 1 ? "Vigil vow recorded. Your silver clasp holds." : "Blood vow recorded. The chalice is spent.");
     }
 
@@ -333,6 +410,7 @@ public sealed class Room06Story : MonoBehaviour
 
     private void ReadRecord(int page)
     {
+        Present("record", page);
         if (!State.archiveRead || !State.vestryRead)
         {
             Show(Room06Localization.Pick("The incomplete confession", "残缺的忏悔录"),
@@ -389,17 +467,22 @@ public sealed class Room06Story : MonoBehaviour
     private void LearnMist()
     {
         if (State.mistUnlocked || !State.recordRead || State.combatInProgress) return;
+        Present("training", 1);
         State.mistUnlocked = true;
         State.bloodB = true;
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.bloodMistUnlocked = true;
+        unified.slotBIsBlood = true;
+        UnifiedGameState.SaveCurrent();
         PrimeTraining();
         Save();
         Show("Blood Mist Dash",
             Room06Localization.Pick("Blood Mist Dash is now available on C. Stand close to the red seal, hold WASD toward the far side, then press C.\n\n" +
-                "Mist moves you through the marked blood barrier without dealing direct damage. The first instant protects you. Your ordinary Space dodge offers longer protection. " +
-                "Solid stone stops both movements. Only the marked blood seal yields to mist.",
+                "Mist moves you through enemies (dealing " + HunterRules.BloodMistDamage + " blood damage) and marked blood barriers. The first instant protects you. Your ordinary Space dodge offers longer protection. " +
+                "You can also practice X leap attacks here to clear the Bell Warden's ground waves.",
                 "现在可按 C 使用血雾冲刺。靠近红色封印，按住 WASD 朝向封印另一侧，再按 C。\n\n" +
-                "血雾让你穿过标记的血之屏障，不造成直接伤害。起步瞬间会保护你，普通的空格闪避提供更长的保护。" +
-                "坚实的石墙会阻挡这两种移动。只有标记过的血之封印会让血雾穿过。") +
+                "血雾可穿过敌人（造成 " + HunterRules.BloodMistDamage + " 点沿途血伤）与标记的血之屏障，起步瞬间具有短无敌帧（短于空格翻滚）。" +
+                "你也可以在此熟悉 X 跃击，用来越过执钟者的地面冲击波。") +
             Room06Localization.Pick("\n\nThe vigil before the seal is now your checkpoint. Defeat the guardian beyond it to reach the north exit.",
                 "\n\n封印前的守夜点已成为检查点。击败封印后的守卫，才能前往北侧出口。"),
             new Option("Try the seal"));
@@ -429,10 +512,10 @@ public sealed class Room06Story : MonoBehaviour
             State.towerDiscovered = true;
             Save();
         }
-        Show("The bell stair",
-            "Someone has cut the shape of a medicine vial into the newel post. Above it, Elias wrote: " +
-            "\"Read the marks on the clock before you ring.\"\n\nA lead on another antidote fragment. The bell tower is optional.",
-            new Option("Take the bell stair", () => Travel("bell")), new Option("Stay in the chapel"));
+        Show(Room06Localization.Pick("Collapsed bell stair", "坍塌的钟楼阶梯"),
+            Room06Localization.Pick("Fallen stonework seals the upper bell tower. Scratched into the side pillar is a note from Elias:\n\n\"If the stair gives way, check the alcove corner just north of this post. I left the last cure vial there.\"",
+                "坍塌的石块已经彻底封死了通往钟楼上层的阶梯。一旁石柱上刻着 Elias Voss 留下的字迹：\n\n“若楼梯塌陷，查看此柱北侧的壁龛角落，我把最后一份解药残片留在那里了。”"),
+            new Option(Room06Localization.Pick("Search the nearby corner", "查看附近角落")));
     }
 
     private void ReturnRoute()
@@ -474,24 +557,31 @@ public sealed class Room06Story : MonoBehaviour
 
     public void OpenLoadout()
     {
-        if (State.combatInProgress) { Notify(Room06Localization.Pick("Review the skill guide after the encounter.", "战斗结束后再查看技能说明。")); return; }
-        string activeMist = State.mistUnlocked ? "Blood Mist Dash (" + BloodMistCost + " BP, +" +
-            (Fallen ? 0 : BloodMistCorruption) + " C)" : "Blood Mist Dash (unlearned)";
-        string activeBurst = "Blood Burst (" + BloodBurstCost + " BP, +" +
-            (Fallen ? 0 : State.altar == 2 ? 15 : BloodBurstCorruption) + " C)";
-        string body = Room06Localization.Pick("Fixed controls:\n", "固定操作：\n") +
-            "C   " + activeMist + "\nQ   " + activeBurst + "\n\n" +
-            Room06Localization.Pick("C uses learned Blood Mist Dash and Q releases Blood Burst. Hold WASD to direct the dash; with no direction input it uses your locked target or current facing. Mist crosses marked blood barriers without dealing direct damage.\n\nLMB: attack. RMB: deflect / hold to guard. R: sword combo. K: silver bolt. F: sword. Space: roll. X: leap attack. Shift: sprint. MMB: target lock. Tab: toggle mouse capture. T: torch. 1: tincture. 2: blood regeneration. J: journal. L: equipment. M: map. H: controls.",
-                "学会后，C 使用血雾冲刺，Q 释放血爆。按住 WASD 指定冲刺方向；未按方向键时朝向锁定目标或当前朝向。血雾穿过标记的血之屏障，不造成直接伤害。\n\n左键：攻击。右键：弹反／长按格挡。R：剑术连招。K：银弩箭。F：收拔剑。空格：翻滚。X：跃击。Shift：疾跑。中键：锁敌。Tab：捕获或释放鼠标。T：火把。1：药剂。2：血能再生。J：调查日志。L：装备。M：地图。H：操作说明。");
-        if (!State.mistUnlocked)
-            body += Room06Localization.Pick("\n\nLearn Blood Mist Dash at the practice rack.", "\n\n请在训练架学习血雾冲刺。");
-        if (Fallen)
-            body += Room06Localization.Pick("\n\nFallen form: Corruption is capped.", "\n\n堕落形态：腐化值已封顶。");
-        Show("Hunter's equipment", body, new Option("Close"));
+        if (State.combatInProgress) { Notify(Room06Localization.Pick("Cannot swap skills during combat.", "战斗中无法调整技能装配。")); return; }
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.infected = true;
+        unified.holyWaterUnlocked = true;
+        unified.silverDashUnlocked = true;
+        unified.bloodBurstUnlocked = true;
+        unified.bloodMistUnlocked |= State.mistUnlocked;
+        unified.committedC = State.committedC;
+        unified.permanentFallen = State.permanentFallen;
+        unified.potions = State.potions;
+        unified.chapelAltarVow = State.altar;
+        UnifiedGameState.SaveCurrent();
+        SkillLoadoutOverlay.Ensure().Open(false, () =>
+        {
+            var latest = UnifiedGameState.LoadCurrent();
+            State.bloodA = latest.ActiveSlotAIsBlood(TemporaryFallen);
+            State.bloodB = latest.ActiveSlotBIsBlood(TemporaryFallen);
+            State.committedC = latest.committedC;
+            Save();
+        });
     }
 
     public void OpenRestart()
     {
+        Present("restart");
         Show("Start a fresh chapter?",
             Room06Localization.Pick("This replaces your chapel save, including all four encounters, clues, supplies, altar vow and seal. You will start again at the southern forecourt.",
                 "这将替换礼拜堂存档，包括四场遭遇、线索、补给、祭坛誓约和封印进度。你将从南侧前庭重新开始。"),

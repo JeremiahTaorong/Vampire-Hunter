@@ -20,6 +20,7 @@ namespace VampireCombatTest
         DemoHealth health;
         Material vfxMaterial, particleMaterial;
         AudioClip dashTone, holyTone;
+        float silverBoltReadyAt;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void Register()
@@ -187,6 +188,7 @@ namespace VampireCombatTest
             {
                 if (Input.GetKeyDown(KeyCode.Q) && !ShouldDeferQToLibraryShelf()) TryUseHolyWater();
                 if (Input.GetKeyDown(KeyCode.C)) TryUseSilverDash();
+                if (Input.GetKeyDown(KeyCode.K) && HolyWaterUnlocked) TryUseSilverBolt();
             }
             if (!captured) return;
             if (Input.GetMouseButtonDown(0)) Hunter.Request(CombatCommand.Light);
@@ -425,6 +427,51 @@ namespace VampireCombatTest
             particles.Play();
             particles.Emit(count);
             Destroy(fx, lifetime + .25f);
+        }
+
+        void TryUseSilverBolt()
+        {
+            if (!Hunter || !Hunter.Alive || Time.time < silverBoltReadyAt) return;
+            if (Hunter.State != CombatState.Free && Hunter.State != CombatState.Recovery) return;
+            silverBoltReadyAt = Time.time + HunterRules.SilverBoltCooldown;
+            Vector3 origin = Hunter.transform.position + Vector3.up * 1.25f;
+            CombatFighter target = Arena && Arena.Locked && Arena.Locked.Alive ? Arena.Locked : null;
+            Vector3 dir = target
+                ? Vector3.ProjectOnPlane(target.transform.position - Hunter.transform.position, Vector3.up).normalized
+                : Quaternion.Euler(0, Arena ? Arena.CameraYaw : Hunter.transform.eulerAngles.y, 0) * Vector3.forward;
+            if (dir.sqrMagnitude < 0.01f) dir = Hunter.transform.forward;
+            Vector3 hitPoint = origin + dir * 14f;
+            CombatFighter hitEnemy = null;
+            if (Arena && Arena.enemies != null)
+            {
+                float bestDist = 14f;
+                foreach (var enemy in Arena.enemies)
+                {
+                    if (!enemy || !enemy.Alive || !enemy.gameObject.activeInHierarchy) continue;
+                    Vector3 toEnemy = Vector3.ProjectOnPlane(enemy.transform.position - Hunter.transform.position, Vector3.up);
+                    float d = toEnemy.magnitude;
+                    if (d > bestDist || d < 0.1f) continue;
+                    if (Vector3.Angle(dir, toEnemy) <= 14f)
+                    {
+                        bestDist = d;
+                        hitEnemy = enemy;
+                        hitPoint = enemy.transform.position + Vector3.up * 1.1f;
+                    }
+                }
+            }
+            if (hitEnemy) hitEnemy.Receive(Hunter, HunterRules.SilverBoltDamage, false, false);
+            var beam = new GameObject("Silver Bolt Tracer");
+            var line = beam.AddComponent<LineRenderer>();
+            line.positionCount = 2;
+            line.SetPosition(0, origin + dir * 0.45f);
+            line.SetPosition(1, hitPoint);
+            line.startWidth = 0.045f;
+            line.endWidth = 0.015f;
+            line.startColor = new Color(0.85f, 0.94f, 1f, 0.95f);
+            line.endColor = new Color(0.55f, 0.80f, 1f, 0.25f);
+            if (!vfxMaterial) vfxMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            line.sharedMaterial = vfxMaterial;
+            Destroy(beam, 0.16f);
         }
 
         public void RestoreHealth(int hp, bool restart)

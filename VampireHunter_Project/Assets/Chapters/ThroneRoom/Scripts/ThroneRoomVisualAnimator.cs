@@ -31,6 +31,12 @@ public class ThroneRoomVisualAnimator : MonoBehaviour
         if (animator == null || Time.deltaTime <= 0f) return;
         float measured = delta.sqrMagnitude < 0.95f * 0.95f ? delta.magnitude / Time.deltaTime : 0f;
         speed = Mathf.Lerp(speed, measured, 1f - Mathf.Exp(-20f * Time.deltaTime));
+        if (presentation != null && presentation.TickMentorMotion(speed))
+        {
+            state = "";
+            weaponState = 0;
+            return;
+        }
         bool offStride = presentation != null && (presentation.IsDodging || presentation.InLeap || presentation.IsTakingEndingSeat);
         string next = "Idle";
         if (!offStride && speed > (state == "Idle" ? 0.26f : 0.14f))

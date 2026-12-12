@@ -6,7 +6,7 @@ namespace VampireHunter.Crypt
     [Serializable]
     public sealed class CryptProgress
     {
-        public const int BurstCost = 20, BurstCorruption = 5, FallenThreshold = DemoChapterRun.FallenThreshold;
+        public const int BurstCost = HunterRules.BloodBurstCost, BurstCorruption = HunterRules.BloodBurstCorruption, FallenThreshold = HunterRules.FallenThreshold;
         public int schemaVersion = 3;
         public bool hasEssencePosition;
         public float essenceX,essenceY,essenceZ;
@@ -23,7 +23,7 @@ namespace VampireHunter.Crypt
         public int EffectiveC => Math.Min(100, committedC + pendingC);
         public bool TemporaryFallen => infected && !permanentFallen && InCombat && EffectiveC >= FallenThreshold;
         public bool Fallen => permanentFallen || TemporaryFallen;
-        public int MaxBP => permanentFallen ? 150 : TemporaryFallen ? 120 : 100;
+        public int MaxBP => HunterRules.ComputeMaxBP(UnifiedGameState.LoadCurrent().chapelAltarVow, TemporaryFallen, permanentFallen);
 
         public bool Infect()
         {
@@ -67,7 +67,12 @@ namespace VampireHunter.Crypt
         public bool TakeFragment()
         {
             if (!cleared || fragment) return false;
-            fragment = true; return true;
+            fragment = true;
+            var unified = UnifiedGameState.LoadCurrent();
+            unified.fragmentCrypt = true;
+            unified.MarkClaimed("room05.cure_fragment");
+            UnifiedGameState.SaveCurrent();
+            return true;
         }
         public static CryptProgress Preset(int index)
         {

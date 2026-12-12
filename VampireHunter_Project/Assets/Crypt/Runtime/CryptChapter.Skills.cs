@@ -18,8 +18,8 @@ namespace VampireHunter.Crypt
         {
             bool burst=skill==CryptSkill.BloodBurst,blood=skill==CryptSkill.Regeneration;
             string title=burst?"Q / BLOOD BURST":blood?"2 / REGENERATE":"1 / POTION";
-            string cost=burst?"20 BP / +"+(progress.Fallen?0:5)+" C":blood?"15 BP / +"+(progress.Fallen?0:5)+" C":progress.potions+" LEFT / +"+(progress.infected?25:45)+" HP";
-            float duration=burst?3:blood?6:0,remaining=Mathf.Max(0,(burst?burstReadyAt:blood?regenerationReadyAt:0)-Time.time);
+            string cost=burst?HunterRules.BloodBurstCost+" BP / +"+(progress.Fallen?0:HunterRules.BloodBurstCorruption)+" C":blood?HunterRules.RegenCost+" BP / +"+(progress.Fallen?0:HunterRules.RegenCorruption)+" C":progress.potions+"/"+HunterRules.MaxPotions+" · +"+HunterRules.ComputePotionHeal(progress.infected)+" HP";
+            float duration=burst?HunterRules.BloodBurstCooldown:blood?HunterRules.RegenCooldown:0,remaining=Mathf.Max(0,(burst?burstReadyAt:blood?regenerationReadyAt:0)-Time.time);
             CryptSkillStatus State(bool ready,string status,string reason)=>new CryptSkillStatus(ready,title,status,cost,reason,remaining,duration);
             if(!health || health.IsDead)return State(false,"DEFEATED","Return to the checkpoint before using a skill.");
             if(SessionBlocked || DemoGameplayGate.InputBlocked || menu || ModalOpen || EvidenceInspection.IsOpen)return State(false,"PAUSED","Resume play before using a skill.");
@@ -36,7 +36,7 @@ namespace VampireHunter.Crypt
             if(!burst && !blood && progress.potions<=0)return State(false,"NO POTIONS","No potions remain.");
             if(!burst && health.Health==health.maxHealth)return State(false,"FULL HP","Health is already full.");
             if(remaining>0)return State(false,"CD "+(Mathf.Ceil(remaining*10)/10).ToString("F1",System.Globalization.CultureInfo.InvariantCulture)+"s","Skill is cooling down.");
-            int required=burst?CryptProgress.BurstCost:blood?15:0;
+            int required=burst?HunterRules.BloodBurstCost:blood?HunterRules.RegenCost:0;
             if(progress.bp<required)return State(false,"NEED "+required+" BP","Not enough BP. Land basic hits to recover blood.");
             return State(true,"READY",null);
         }

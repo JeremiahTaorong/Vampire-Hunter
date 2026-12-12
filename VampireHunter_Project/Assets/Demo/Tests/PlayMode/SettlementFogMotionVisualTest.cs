@@ -35,8 +35,18 @@ public class SettlementFogMotionVisualTest {
   }
   fade.enabled=false;yield return null;
   var plants=(Transform[])type.GetField("plants").GetValue(fade);var block=new MaterialPropertyBlock();
-  foreach(var plant in plants)foreach(var r in plant.GetComponentsInChildren<Renderer>(true)){r.GetPropertyBlock(block);Assert.AreEqual(1,block.GetFloat("_Visibility"),.001f,"Disable failed to restore");if(!baseline)foreach(var mat in r.sharedMaterials)if(mat)Assert.Less(mat.renderQueue,3000,"Disable left transparent materials");}
-  File.WriteAllText(folder+"/motion.tsv",log.ToString());
+  foreach(var plant in plants)
+  foreach(var renderer in plant.GetComponentsInChildren<Renderer>(true)){
+   renderer.GetPropertyBlock(block);
+   if(block.HasFloat("_Visibility"))
+    Assert.AreEqual(1,block.GetFloat("_Visibility"),.001f,"Disable failed to restore opacity override");
+   foreach(var mat in renderer.sharedMaterials){
+    if(!mat)continue;
+    if(!block.HasFloat("_Visibility")&&mat.HasProperty("_Visibility"))
+     Assert.AreEqual(1,mat.GetFloat("_Visibility"),.001f,"Disable failed to restore authored opacity");
+    if(!baseline)Assert.Less(mat.renderQueue,3000,"Disable left transparent materials");
+   }
+  }
  }
  static void Capture(Camera camera,string path){var rt=new RenderTexture(1280,720,24,RenderTextureFormat.ARGB32);rt.antiAliasing=1;rt.Create();var old=camera.targetTexture;var active=RenderTexture.active;camera.targetTexture=rt;camera.Render();RenderTexture.active=rt;var tex=new Texture2D(1280,720,TextureFormat.RGB24,false);tex.ReadPixels(new Rect(0,0,1280,720),0,0);tex.Apply();File.WriteAllBytes(path,tex.EncodeToPNG());camera.targetTexture=old;RenderTexture.active=active;UnityEngine.Object.Destroy(tex);rt.Release();UnityEngine.Object.Destroy(rt);}
 }

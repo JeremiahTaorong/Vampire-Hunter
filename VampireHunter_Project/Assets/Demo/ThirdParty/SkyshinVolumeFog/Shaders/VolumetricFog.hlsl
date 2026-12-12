@@ -31,6 +31,8 @@ int _MaxSteps;
 
 float _Anisotropies[MAX_VISIBLE_LIGHTS + 1];
 float _Scatterings[MAX_VISIBLE_LIGHTS + 1];
+uint _FogLightCount;
+float _FogLightIndices[MAX_VISIBLE_LIGHTS + 1];
 float _RadiiSq[MAX_VISIBLE_LIGHTS];
 
 // Computes the ray origin, direction, and returns the reconstructed world position for orthographic projection.
@@ -151,38 +153,53 @@ float3 GetStepAdditionalLightsColor(float2 uv, float3 currPosWS, float3 rd, floa
 #endif
     float3 additionalLightsColor = float3(0.0, 0.0, 0.0);
                 
-    // Loop differently through lights in Forward+ while considering Forward and Deferred too.
+    // Clustered and WebGL lighting retain the pipeline's own light loop.
+#if defined(_FORWARD_PLUS) || _USE_WEBGL1_LIGHTS
     LIGHT_LOOP_BEGIN(_CustomAdditionalLightsCount)
         UNITY_BRANCH
-        if (_Scatterings[lightIndex] > 0.0)
-        {
-            Light additionalLight = GetAdditionalPerObjectLight(lightIndex, currPosWS);
-            additionalLight.shadowAttenuation = VolumetricAdditionalLightRealtimeShadow(lightIndex, currPosWS, additionalLight.direction);
-#if _LIGHT_COOKIES
-            additionalLight.color *= SampleAdditionalLightCookie(lightIndex, currPosWS);
-#endif
-            // See universal\ShaderLibrary\RealtimeLights.hlsl - GetAdditionalPerObjectLight.
-#if USE_STRUCTURED_BUFFER_FOR_LIGHT_DATA
-            float4 additionalLightPos = _AdditionalLightsBuffer[lightIndex].position;
+        if (_Scatterings[lightIndex] <= 0.0)
+            continue;
 #else
-            float4 additionalLightPos = _AdditionalLightsPosition[lightIndex];
+    UNITY_LOOP
+    for (uint i = 0u; i < _FogLightCount; ++i)
+    {
+        uint lightIndex = (uint)_FogLightIndices[i];
 #endif
-            // This is useful for both spotlights and pointlights. For the latter it is specially true when the point light is inside some geometry and casts shadows.
-            // Gradually reduce additional lights scattering to zero at their origin to try to avoid flicker-aliasing.
-            float3 distToPos = additionalLightPos.xyz - currPosWS;
-            float distToPosMagnitudeSq = dot(distToPos, distToPos);
-            float newScattering = smoothstep(0.0, _RadiiSq[lightIndex], distToPosMagnitudeSq) ;
-            newScattering *= newScattering;
-            newScattering *= _Scatterings[lightIndex];
+        Light additionalLight = GetAdditionalPerObjectLight(lightIndex, currPosWS);
+        // The original contribution is zero outside the light range or spot cone.
+        UNITY_BRANCH
+        if (additionalLight.distanceAttenuation == 0.0)
+            continue;
 
-            // If directional lights are also considered as additional lights when more than 1 is used, ignore the previous code when it is a directional light.
-            // They store direction in additionalLightPos.xyz and have .w set to 0, while point and spotlights have it set to 1.
-            // newScattering = lerp(1.0, newScattering, additionalLightPos.w);
-    
-            float phase = CornetteShanksPhaseFunction(_Anisotropies[lightIndex], dot(rd, additionalLight.direction));
-            additionalLightsColor += (additionalLight.color * (additionalLight.shadowAttenuation * additionalLight.distanceAttenuation * phase * density * newScattering));
-        }
+        additionalLight.shadowAttenuation = VolumetricAdditionalLightRealtimeShadow(lightIndex, currPosWS, additionalLight.direction);
+#if _LIGHT_COOKIES
+        additionalLight.color *= SampleAdditionalLightCookie(lightIndex, currPosWS);
+#endif
+        // See universal\ShaderLibrary\RealtimeLights.hlsl - GetAdditionalPerObjectLight.
+#if USE_STRUCTURED_BUFFER_FOR_LIGHT_DATA
+        float4 additionalLightPos = _AdditionalLightsBuffer[lightIndex].position;
+#else
+        float4 additionalLightPos = _AdditionalLightsPosition[lightIndex];
+#endif
+        // This is useful for both spotlights and pointlights. For the latter it is specially true when the point light is inside some geometry and casts shadows.
+        // Gradually reduce additional lights scattering to zero at their origin to try to avoid flicker-aliasing.
+        float3 distToPos = additionalLightPos.xyz - currPosWS;
+        float distToPosMagnitudeSq = dot(distToPos, distToPos);
+        float newScattering = smoothstep(0.0, _RadiiSq[lightIndex], distToPosMagnitudeSq) ;
+        newScattering *= newScattering;
+        newScattering *= _Scatterings[lightIndex];
+
+        // If directional lights are also considered as additional lights when more than 1 is used, ignore the previous code when it is a directional light.
+        // They store direction in additionalLightPos.xyz and have .w set to 0, while point and spotlights have it set to 1.
+        // newScattering = lerp(1.0, newScattering, additionalLightPos.w);
+
+        float phase = CornetteShanksPhaseFunction(_Anisotropies[lightIndex], dot(rd, additionalLight.direction));
+        additionalLightsColor += (additionalLight.color * (additionalLight.shadowAttenuation * additionalLight.distanceAttenuation * phase * density * newScattering));
+#if defined(_FORWARD_PLUS) || _USE_WEBGL1_LIGHTS
     LIGHT_LOOP_END
+#else
+    }
+#endif
 
     return additionalLightsColor;
 }
@@ -227,7 +244,14 @@ float4 VolumetricFog(float2 uv, float2 positionCS)
                     
         UNITY_BRANCH
         if (density <= 0.0)
+        {
+            // After a monotonic ray exits the fog layer, all remaining samples have zero density.
+            if (stepLength > 0.0 && _MaximumHeight > _BaseHeight &&
+                ((rd.y >= 0.0 && currPosWS.y >= _MaximumHeight) ||
+                 (rd.y <= 0.0 && currPosWS.y < _GroundHeight)))
+                break;
             continue;
+        }
 
         float stepAttenuation = exp(minusStepLengthTimesAbsortion * density);
         transmittance *= stepAttenuation;

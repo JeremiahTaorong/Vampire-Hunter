@@ -65,7 +65,7 @@ public class ThroneRoomCamera : MonoBehaviour
     float entryGateImpactAt;
     const float EntryPassageIntensity = 4.75f;
 
-    public void ShowEntryGate(ThroneRoomEntryGate entryGate)
+    public void ShowEntryGate(ThroneRoomEntryGate entryGate, float titleDuration)
     {
         Transform gate = entryGate.transform;
         // The gate's local forward points into the hall.
@@ -75,7 +75,7 @@ public class ThroneRoomCamera : MonoBehaviour
         entryGateImpactAt = float.NegativeInfinity;
         framedEntryGate = entryGate;
         IsFramingEntryGate = true;
-        SetCinematicShot(focus, from, to, 50f, 3.36f);
+        SetCinematicShot(focus, from, to, 50f, titleDuration + 3.36f);
         entryShotLighting = new GameObject("Entrance shot lighting");
         entryShotLighting.transform.SetParent(gate, false);
         Light warm = MakeEntryShotLight("Hall torch bounce", new Vector3(2.4f, 3.25f, 3.2f),
@@ -369,7 +369,7 @@ public class ThroneRoomCamera : MonoBehaviour
         Cursor.lockState = captured ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !captured;
     }
-    float orbitYaw,lockAimYaw,fovKick,stableFov;
+    float orbitYaw,lockAimYaw,lockYawVelocity,fovKick,stableFov;
     Vector3 followedPosition,stablePosition,kick,kickVelocity;
     Quaternion stableRotation;
     const float MinimumFollowClearance = 2.2f;
@@ -432,16 +432,12 @@ public class ThroneRoomCamera : MonoBehaviour
 
     void UpdateLockAim(Vector3 cameraPosition, Vector3 playerFocus, float dt)
     {
-        float desiredYaw = 0f;
         if (IsLocked)
         {
-            Vector3 towardPlayer = Vector3.ProjectOnPlane(playerFocus - cameraPosition, Vector3.up);
-            Vector3 towardOpponent = Vector3.ProjectOnPlane(opponent.transform.position - cameraPosition, Vector3.up);
-            float angle = Vector3.SignedAngle(towardPlayer, towardOpponent, Vector3.up);
-            float visibleSide = 1f - Mathf.InverseLerp(55f, 105f, Mathf.Abs(angle));
-            desiredYaw = Mathf.Clamp(angle * 0.32f, -11f, 11f) * visibleSide;
+            lockAimYaw = 0f;
+            return;
         }
-        lockAimYaw = Mathf.Lerp(lockAimYaw, desiredYaw, 1f - Mathf.Exp(-7f * dt));
+        lockAimYaw = Mathf.Lerp(lockAimYaw, 0f, 1f - Mathf.Exp(-7f * dt));
     }
 
     void DesiredView(out Vector3 position,out Vector3 focus,out float fov, bool enteringDuel = false)
@@ -455,6 +451,8 @@ public class ThroneRoomCamera : MonoBehaviour
         float shoulder = locked ? shoulderOffset * 1.5f : shoulderOffset;
         fov = locked ? 62f : 58f;
         focus = anchor + forward * (locked ? 0.9f : 0.55f);
+        if (IsLocked && opponent != null)
+            focus = Vector3.Lerp(focus, opponent.transform.position + Vector3.up * 1.15f, 0.7f);
         position = anchor - forward * (distance - 0.55f) + Vector3.Cross(Vector3.up, forward) * shoulder + Vector3.up * rise;
         position.x=Mathf.Clamp(position.x,-16.8f,16.8f);
         position.z=Mathf.Clamp(position.z,-16.8f,16.6f);
@@ -549,11 +547,23 @@ public class ThroneRoomCamera : MonoBehaviour
         if (MouseLookActive && (director == null || !director.InteractionLocksPlayer))
         {
             look = new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * orbitSensitivity;
-            orbitYaw += look.x;
+            if (!IsLocked) orbitYaw += look.x;
             orbitPitch = Mathf.Clamp(orbitPitch - look.y, 6f, 32f);
             if (!IsLocked) AdjustZoom(Input.mouseScrollDelta.y);
         }
         float dt = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+        if (IsLocked && opponent != null)
+        {
+            Vector3 toOpponent = opponent.transform.position - target.position;
+            toOpponent.y = 0f;
+            if (toOpponent.sqrMagnitude > 0.25f)
+            {
+                float targetYaw = Mathf.Atan2(toOpponent.x, toOpponent.z) * Mathf.Rad2Deg;
+                orbitYaw = Mathf.SmoothDampAngle(orbitYaw, targetYaw, ref lockYawVelocity, 0.06f, 540f, dt);
+            }
+            movementYawOffset = 0f;
+        }
+        else lockYawVelocity = 0f;
         DesiredView(out Vector3 desired,out Vector3 focus,out float baseFov);
         bool deflectionContact = IsDuel && Time.unscaledTime < deflectionCloseUntil;
         bool parryBeat = IsDuel && (opponent.ParryFocusActive || deflectionContact);
@@ -570,7 +580,7 @@ public class ThroneRoomCamera : MonoBehaviour
             focus = Vector3.Lerp(focus,centre,parryFraming);
             baseFov = Mathf.Lerp(baseFov,42f,parryFraming);
         }
-        float blend=1-Mathf.Exp(-(IsLocked ? smooth + 1.5f : smooth)*dt);
+        float blend=1-Mathf.Exp(-(IsLocked ? 14f : smooth)*dt);
         // Carry the rig with the player immediately. Damping applies to orbit, zoom and obstacle clearance.
         stablePosition += target.position - followedPosition;
         followedPosition = target.position;
@@ -579,7 +589,7 @@ public class ThroneRoomCamera : MonoBehaviour
         if (NeedsFollowClearance(stablePosition)) stablePosition = ClearFollowPosition(desired);
         UpdateLockAim(stablePosition, focus, dt);
         Quaternion rotation=Quaternion.AngleAxis(lockAimYaw,Vector3.up)*Quaternion.LookRotation(focus-stablePosition);
-        stableRotation=Quaternion.Slerp(stableRotation,rotation,1-Mathf.Exp(-10f*dt));
+        stableRotation=Quaternion.Slerp(stableRotation,rotation,1-Mathf.Exp(-(IsLocked ? 18f : 10f)*dt));
         float remaining=dt;
         while(remaining>0)
         {

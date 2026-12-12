@@ -8,8 +8,6 @@ public partial class ThroneRoomDirector
 {
     const string Elias = "Elias Voss";
     const string Hunter = "Hunter";
-    const float FinalPartTitleDuration = 1.8f;
-
     static readonly (string speaker, string text, string cue)[] OpeningLines =
     {
         (Elias, "You still keep the torch low. Good. Your sword arm is free.", "Dialogue/Arrival01"),
@@ -34,7 +32,7 @@ public partial class ThroneRoomDirector
     bool openingDialoguePending;
     bool openingShotStarted;
     Coroutine arrivalSequence;
-    float finalPartTitleStarted;
+    CinematicChapterReveal arrivalTitle;
     int dialogueLine;
 
     public bool IsOpeningDialogue => stage == ChapterStage.Preparation && openingDialoguePending;
@@ -78,6 +76,8 @@ public partial class ThroneRoomDirector
         {
             StopCoroutine(arrivalSequence);
             arrivalSequence = null;
+            if (arrivalTitle != null) Destroy(arrivalTitle);
+            arrivalTitle = null;
             duelFade = 0f;
         }
         openingDialoguePending = false;
@@ -87,23 +87,26 @@ public partial class ThroneRoomDirector
 
     IEnumerator PlayArrival()
     {
-        duelFade = 1f;
-        finalPartTitleStarted = Time.unscaledTime;
-        yield return new WaitForSecondsRealtime(FinalPartTitleDuration);
+        bool showGate = chapterCamera != null && entryGate != null;
+        if (showGate) chapterCamera.ShowEntryGate(entryGate, CinematicChapterReveal.Duration);
+        else if (chapterCamera != null) chapterCamera.ShowArrivalConversation(boss.transform);
 
-        if (chapterCamera != null && entryGate != null)
+        arrivalTitle = CinematicChapterReveal.BeginOverScene(gameObject,
+            CourtyardText.Get("THE THRONE ROOM", "王座大厅"), CourtyardText.Get("FINAL PART", "终章"));
+        yield return new WaitUntil(() => arrivalTitle == null || arrivalTitle.Finished);
+        arrivalTitle = null;
+
+        if (showGate)
         {
-            chapterCamera.ShowEntryGate(entryGate);
-            yield return FadeDuel(1f, 0f, 0.32f);
             yield return new WaitForSecondsRealtime(0.21f);
             yield return entryGate.CloseForArrival();
             chapterCamera.ReactToEntryGateImpact();
             yield return new WaitForSecondsRealtime(0.35f);
             yield return FadeDuel(0f, 1f, 0.19f);
+            chapterCamera.ShowArrivalConversation(boss.transform);
+            yield return FadeDuel(1f, 0f, 0.27f);
         }
 
-        if (chapterCamera != null) chapterCamera.ShowArrivalConversation(boss.transform);
-        yield return FadeDuel(1f, 0f, 0.27f);
         interactionOpenedFrame = Time.frameCount;
         arrivalSequence = null;
         SpeakCurrentDialogue();
@@ -165,9 +168,45 @@ public partial class ThroneRoomDirector
             chapterCamera.ShowMentorConversation(boss.transform, opening ? 49f : 42f);
     }
 
+    void DrawOpeningDialogue(string speaker, string text)
+    {
+        Matrix4x4 previousMatrix = GUI.matrix;
+        int previousDepth = GUI.depth;
+        float scale = Screen.width / 2048f;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
+        GUI.depth = -20;
+
+        Rect panel = StoryUi.ConversationPanel();
+        float textX = panel.x + 36f;
+        float optionsX = panel.xMax - 610f;
+        float textWidth = optionsX - textX - 55f;
+        GUI.Label(new Rect(textX, panel.y + 23f, textWidth, 30f),
+            CourtyardText.Get(speaker, FinaleText.T(speaker)), StoryUi.Text(24, false, true));
+        StoryUi.Rule(new Rect(textX, panel.y + 54f, 125f, 1f));
+        var subtitle = new GUIContent(CourtyardText.Get(text, FinaleText.T(text)));
+        GUIStyle textStyle = StoryUi.Text(42);
+        while (textStyle.fontSize > 36 && textStyle.CalcHeight(subtitle, textWidth) > 116f)
+            textStyle.fontSize--;
+        GUI.Label(new Rect(textX, panel.y + 66f, textWidth, 116f), subtitle, textStyle);
+        StoryUi.Rule(new Rect(optionsX - 25f, panel.y + 23f, 1f, 158f));
+
+        string action = dialogueLine == OpeningLines.Length - 1
+            ? CourtyardText.Get("Finish conversation    [ E ]", "结束对话    [ E ]")
+            : CourtyardText.Get("Continue    [ E ]", "继续    [ E ]");
+        bool advance = StoryUi.Choice(new Rect(optionsX, panel.y + 31f, 573f, 45f), action, true);
+        GUI.matrix = previousMatrix;
+        GUI.depth = previousDepth;
+        if (advance) AdvanceMentorDialogue();
+    }
+
     void DrawMentorDialogue()
     {
         var line = CurrentDialogueLine;
+        if (IsOpeningDialogue)
+        {
+            DrawOpeningDialogue(line.speaker, line.text);
+            return;
+        }
         string text = line.text;
         if (IsAwaitingStance)
             text += "\nAccept to strengthen Blood Burst at a higher corruption cost. Refuse to strengthen your deflect counters.";
@@ -181,9 +220,8 @@ public partial class ThroneRoomDirector
         }
         else
         {
-            string label = IsOpeningDialogue && dialogueLine == OpeningLines.Length - 1 ? "E  ·  Finish conversation" : "E  ·  Continue";
             float width = Mathf.Min(CaptionButtonWidth, actions.width);
-            if (DrawCaptionButton(new Rect(actions.center.x - width * 0.5f, actions.y, width, CaptionButtonHeight), label))
+            if (DrawCaptionButton(new Rect(actions.center.x - width * 0.5f, actions.y, width, CaptionButtonHeight), "E  ·  Continue"))
                 AdvanceMentorDialogue();
         }
     }

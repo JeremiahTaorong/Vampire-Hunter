@@ -10,6 +10,7 @@ namespace VampireCombatTest
         public string key;
         public AnimationClip clip;
         public bool loop;
+        public bool useAuthoredFeet;
     }
 
     // One manual evaluation per fighter, before weapon alignment and collision queries.
@@ -74,7 +75,7 @@ namespace VampireCombatTest
             for (int i = 0; i < Slots; i++) origins[i] = weights[i];
             if (nodes[slot].IsValid()) { mixer.DisconnectInput(slot); graph.DestroyPlayable(nodes[slot]); }
             nodes[slot] = AnimationClipPlayable.Create(graph, entry.clip);
-            nodes[slot].SetApplyFootIK(actor.isHuman);
+            nodes[slot].SetApplyFootIK(actor.isHuman && !entry.useAuthoredFeet);
             nodes[slot].SetSpeed(0);
             starts[slot] = Mathf.Clamp01(from) * entry.clip.length;
             ends[slot] = Mathf.Clamp01(to) * entry.clip.length;
@@ -137,7 +138,9 @@ namespace VampireCombatTest
             for (int i = 0; i < Slots; i++) mixer.SetInputWeight(i, weights[i] / sum);
         }
 
-        public void Tick(float dt)
+        public void Tick(float dt) => Tick(dt, null);
+
+        internal void Tick(float dt, float? sourcePhase)
         {
             if (!graph.IsValid() || active < 0) return;
             blendTime += dt;
@@ -151,6 +154,11 @@ namespace VampireCombatTest
                     mixer.DisconnectInput(i); graph.DestroyPlayable(nodes[i]); weights[i] = 0; continue;
                 }
                 if (holding[i]) continue;
+                if (i == active && sourcePhase.HasValue)
+                {
+                    nodes[i].SetTime(Mathf.Clamp01(sourcePhase.Value) * Find(Key).clip.length);
+                    continue;
+                }
                 double next = nodes[i].GetTime() + dt * rates[i] * Mathf.Sign(ends[i]-starts[i]);
                 float span = ends[i] - starts[i];
                 if (looping[i]) next = starts[i] + Mathf.Repeat(((float)next-starts[i])/span,1)*span;
@@ -166,6 +174,20 @@ namespace VampireCombatTest
         }
 
         public float SourcePhase => active < 0 ? 0 : (float)nodes[active].GetTime() / Find(Key).clip.length;
-        void OnDestroy() { if (graph.IsValid()) graph.Destroy(); if (guardLegs) Destroy(guardLegs); }
+        internal void Release()
+        {
+            if (!graph.IsValid()) return;
+            graph.Destroy();
+            if (guardLegs) Destroy(guardLegs);
+            guardWalk = default;
+            guardLegs = null;
+            guardWalkWeight = 0f;
+            Array.Clear(nodes, 0, Slots);
+            Array.Clear(weights, 0, Slots);
+            active = -1;
+            Key = null;
+        }
+
+        void OnDestroy() => Release();
     }
 }

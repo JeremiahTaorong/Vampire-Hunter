@@ -76,15 +76,18 @@ public sealed partial class Room06Motion : MonoBehaviour
     {
         if (!ChapterCombat || !Fighter) return;
         bool blocked = health <= 0 || Time.timeScale <= 0f || (InputBlocked != null && InputBlocked()) || (director != null && director.InteractionLocksPlayer);
-        if (blocked && !uiReleased)
+        if (!DemoView)
         {
-            uiReleased = true;
-            CaptureCursor(false);
-        }
-        else if (!blocked && uiReleased)
-        {
-            uiReleased = false;
-            CaptureCursor(true);
+            if (blocked && !uiReleased)
+            {
+                uiReleased = true;
+                CaptureCursor(false);
+            }
+            else if (!blocked && uiReleased)
+            {
+                uiReleased = false;
+                CaptureCursor(true);
+            }
         }
         if (blocked || Time.deltaTime <= 0f)
         {
@@ -110,16 +113,17 @@ public sealed partial class Room06Motion : MonoBehaviour
             return;
         }
 
-        if (Input.GetKeyDown(KeyCode.Tab)) CaptureCursor(!captured);
-        bool pointerUI = !captured && PointerBlocked != null && PointerBlocked();
+        if (!DemoView && Input.GetKeyDown(KeyCode.Tab)) CaptureCursor(!captured);
+        bool mouseCaptured = DemoView ? DemoView.MouseLookActive : captured;
+        bool pointerUI = !mouseCaptured && PointerBlocked != null && PointerBlocked();
         if (Input.GetMouseButtonDown(2) && ChapterArena && !pointerUI)
         {
             ChapterArena.ToggleTargetLock();
             CaptureCursor(true);
         }
         float wheel = Input.GetAxis("Mouse ScrollWheel");
-        if (Mathf.Abs(wheel) > 0.01f && ChapterArena) ChapterArena.ScrollTargets(wheel);
-        if (captured && Time.unscaledTime >= lookAfter && ChapterArena)
+        if (Mathf.Abs(wheel) > 0.01f && ChapterArena && ChapterArena.Locked) ChapterArena.ScrollTargets(wheel);
+        if (!DemoView && mouseCaptured && Time.unscaledTime >= lookAfter && ChapterArena)
             ChapterArena.ApplyLook(new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")));
 
         Vector3 manual = manualOverride ?? new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical"));
@@ -143,14 +147,14 @@ public sealed partial class Room06Motion : MonoBehaviour
         Fighter.sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         Fighter.target = ChapterArena ? ChapterArena.Locked : null;
 
-        bool guardHeld = captured && !pointerUI && Input.GetMouseButton(1);
-        if (captured && !pointerUI && Input.GetMouseButtonDown(1))
+        bool guardHeld = mouseCaptured && !pointerUI && Input.GetMouseButton(1);
+        if (mouseCaptured && !pointerUI && Input.GetMouseButtonDown(1))
             parryUntil = Time.time + 0.28f;
         Fighter.SetGuardHeld(guardHeld);
 
         if (Input.GetMouseButtonDown(0) && !pointerUI)
         {
-            if (!captured)
+            if (!mouseCaptured)
             {
                 if (!HandleWorldClick(Input.mousePosition))
                     CaptureCursor(true);
@@ -165,11 +169,42 @@ public sealed partial class Room06Motion : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.F)) Fighter.Request(CombatCommand.Equip);
         if (Input.GetKeyDown(KeyCode.T) && Fighter.weapon) Fighter.weapon.ToggleTorch();
         if (Input.GetKeyDown(KeyCode.K)) RangedAttack();
-        if (Input.GetKeyDown(KeyCode.C)) BloodMistDash();
-        if (Input.GetKeyDown(KeyCode.Q)) BloodBurst();
-        if (captured && !pointerUI && Input.GetKeyDown(KeyCode.R)) Fighter.Request(CombatCommand.Special);
+        if (Input.GetKeyDown(KeyCode.C))
+        {
+            var unified = UnifiedGameState.LoadCurrent();
+            bool useBloodB = ChapterStory && (ChapterStory.Fallen || (ChapterStory.State.mistUnlocked && unified.ActiveSlotBIsBlood(ChapterStory.TemporaryFallen)));
+            if (!useBloodB && unified.CanUseHolyB)
+                Fighter.TryStartSilverDash(Fighter.moveInput.sqrMagnitude > 0.05f ? Fighter.moveInput.normalized : transform.forward);
+            else
+                BloodMistDash();
+        }
+        if (Input.GetKeyDown(KeyCode.Q))
+        {
+            var unified = UnifiedGameState.LoadCurrent();
+            bool useBloodA = ChapterStory && (ChapterStory.Fallen || unified.ActiveSlotAIsBlood(ChapterStory.TemporaryFallen));
+            if (!useBloodA && unified.CanUseHolyA)
+                Fighter.TryStartHolyWater(AimPoint);
+            else
+                BloodBurst();
+        }
+        if (mouseCaptured && !pointerUI && Input.GetKeyDown(KeyCode.R)) Fighter.Request(CombatCommand.Special);
         if (Input.GetKeyDown(KeyCode.Alpha1)) ChapterCombat.TryHeal(false);
         if (Input.GetKeyDown(KeyCode.Alpha2)) ChapterCombat.TryHeal(true);
+        if (Input.GetKeyDown(KeyCode.Alpha3) && ChapterStory)
+        {
+            var unified = UnifiedGameState.LoadCurrent();
+            unified.infected = true;
+            unified.committedC = ChapterStory.State.committedC;
+            unified.permanentFallen = ChapterStory.State.permanentFallen;
+            if (unified.TryUsePurificationRelic(ChapterStory.State.combatInProgress, out int reduced, out string en, out string zh))
+            {
+                ChapterStory.State.committedC = unified.committedC;
+                UnifiedGameState.SaveCurrent();
+                ChapterStory.Save();
+                ChapterStory.Notify(Room06Localization.Pick("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+            }
+            else ChapterStory.Notify(Room06Localization.Pick(en, zh));
+        }
     }
 
     void LateUpdate()

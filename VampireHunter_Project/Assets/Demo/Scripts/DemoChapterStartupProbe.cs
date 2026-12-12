@@ -10,23 +10,47 @@ internal sealed class DemoChapterStartupProbe : MonoBehaviour
 {
     const string Flag = "-vh-startup-probe";
     int chapter;
-    bool verifyCastleGate;
+    bool verifyCastleGate, measureFrames;
     string output;
 
     internal static void AttachIfRequested(DemoChapterLauncher launcher)
     {
         var args = Environment.GetCommandLineArgs();
         int at = Array.IndexOf(args, Flag);
-        if (at < 0 || at + 2 >= args.Length) return;
-        bool castleGate = args[at + 1] == "castle";
+        bool measure = Array.IndexOf(args, "-vh-measure-frames") >= 0;
+        bool castleGate = false;
         int room = 0;
-        if (!castleGate && !int.TryParse(args[at + 1], out room)) return;
+        string destination;
+        if (at >= 0 && at + 2 < args.Length)
+        {
+            castleGate = args[at + 1] == "castle";
+            if (!castleGate && !int.TryParse(args[at + 1], out room)) return;
+            destination = args[at + 2];
+        }
+        else
+        {
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+            // Opt-in request next to a local QA build, for Finder launches.
+            var bundle = new DirectoryInfo(Application.dataPath);
+            while (bundle != null && !bundle.Name.EndsWith(".app", StringComparison.Ordinal))
+                bundle = bundle.Parent;
+            if (bundle?.Parent == null) return;
+            var request = Path.Combine(bundle.Parent.FullName, "fullscreen-performance-chapter.txt");
+            if (!File.Exists(request) ||
+                !int.TryParse(File.ReadAllText(request), out room) || (room != 0 && room != 1)) return;
+            destination = Path.Combine(bundle.Parent.FullName, "fullscreen-performance-" + room);
+            measure = true;
+#else
+            return;
+#endif
+        }
         var runner = new GameObject("Packaged startup verification");
         DontDestroyOnLoad(runner);
         var probe = runner.AddComponent<DemoChapterStartupProbe>();
         probe.chapter = room;
         probe.verifyCastleGate = castleGate;
-        probe.output = args[at + 2];
+        probe.output = destination;
+        probe.measureFrames = measure;
         probe.StartCoroutine(probe.Verify(launcher));
     }
 
@@ -148,6 +172,8 @@ internal sealed class DemoChapterStartupProbe : MonoBehaviour
             }
             else
                 yield return new WaitForSecondsRealtime(.45f);
+            if (measureFrames)
+                yield return MeasureFrames();
             ScreenCapture.CaptureScreenshot(Path.Combine(output, "destination.png"));
             yield return new WaitForSecondsRealtime(.35f);
             if (chapter == 2 || chapter == 4 || chapter == 5 || chapter == 6 || chapter == 8)
@@ -160,9 +186,32 @@ internal sealed class DemoChapterStartupProbe : MonoBehaviour
                 journal.Close();
                 yield return new WaitForSecondsRealtime(.25f);
             }
-            ready = File.Exists(Path.Combine(output, "destination.png"));
+            var capture = Path.Combine(output, "destination.png");
+            float captureDeadline = Time.realtimeSinceStartup + 5f;
+            while (!File.Exists(capture) && Time.realtimeSinceStartup < captureDeadline)
+                yield return null;
+            ready = File.Exists(capture);
         }
         Finish(ready, (ready ? "Rendered " : "Failed to render ") + expected);
+    }
+
+    IEnumerator MeasureFrames()
+    {
+        // The courtyard entry title needs time to clear before measuring gameplay.
+        yield return new WaitForSecondsRealtime(4f);
+        var durations = new float[180];
+        for (int i = 0; i < durations.Length; i++)
+        {
+            yield return null;
+            durations[i] = Time.unscaledDeltaTime * 1000;
+        }
+        Array.Sort(durations);
+        float total = 0;
+        foreach (float duration in durations) total += duration;
+        string result = FormattableString.Invariant(
+            $"fullscreen={Screen.fullScreenMode} resolution={Screen.width}x{Screen.height} frames={durations.Length} fps={durations.Length * 1000 / total:F1} medianMs={durations[90]:F1} p95Ms={durations[170]:F1}");
+        File.WriteAllText(Path.Combine(output, "frame-times.txt"), result + Environment.NewLine);
+        Debug.Log("DEMO FRAME TIMES " + result);
     }
 
     IEnumerator VerifyCastleGate()

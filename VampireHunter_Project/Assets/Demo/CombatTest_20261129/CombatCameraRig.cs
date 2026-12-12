@@ -35,26 +35,28 @@ namespace VampireCombatTest
             {
                 Vector3 delta=target.position-subject.position;delta.y=0;
                 // A close pass must not spin the camera 180 degrees around the player.
-                if(delta.sqrMagnitude>.75f*.75f)
+                if(delta.sqrMagnitude>.55f*.55f)
                 {
-                    float aim=Mathf.Atan2(delta.x,delta.z)*Mathf.Rad2Deg;
-                    float error=Mathf.DeltaAngle(Yaw,aim);
-                    goalYaw=Mathf.Abs(error)>6 ? aim-Mathf.Sign(error)*4 : Yaw;
+                    goalYaw=Mathf.Atan2(delta.x,delta.z)*Mathf.Rad2Deg;
                 }
                 else goalYaw=Yaw;
-                goalPitch=Mathf.Clamp(goalPitch,18,38);
+                goalPitch=Mathf.Clamp(goalPitch,16,40);
                 offset=Vector3.ClampMagnitude(delta*.10f,1);
+                Yaw=Mathf.SmoothDampAngle(Yaw,goalYaw,ref yawVelocity,HunterRules.LockTrackSmoothTime,HunterRules.LockTrackMaxYawSpeed,dt);
+                Pitch=Mathf.SmoothDampAngle(Pitch,goalPitch,ref pitchVelocity,.06f,240,dt);
             }
-            Yaw=Mathf.SmoothDampAngle(Yaw,goalYaw,ref yawVelocity,locked ? .18f : .08f,
-                locked?LockedYawSpeed:FreeYawSpeed,dt);
-            Pitch=Mathf.SmoothDampAngle(Pitch,goalPitch,ref pitchVelocity,.12f,110,dt);
-            lockOffset=Vector3.SmoothDamp(lockOffset,offset,ref lockVelocity,.20f,6,dt);
+            else
+            {
+                // Direct 1:1 mouse-look when unlocked: zero drag or angular speed cap.
+                Yaw=goalYaw;
+                Pitch=goalPitch;
+                yawVelocity=0;
+                pitchVelocity=0;
+            }
+            lockOffset=Vector3.SmoothDamp(lockOffset,offset,ref lockVelocity,.12f,10,dt);
             Vector3 goalFocus=anchor+lockOffset;
-            Vector3 focus=Focus;
-            focus.x=Mathf.SmoothDamp(focus.x,goalFocus.x,ref focusVelocity.x,.12f,30,dt);
-            focus.z=Mathf.SmoothDamp(focus.z,goalFocus.z,ref focusVelocity.z,.12f,30,dt);
-            focus.y=Mathf.SmoothDamp(focus.y,goalFocus.y,ref focusVelocity.y,.22f,8,dt);
-            Focus=focus;
+            Focus=goalFocus;
+            focusVelocity=Vector3.zero;
 
             Quaternion rotation=Quaternion.Euler(Pitch,Yaw,0);
             if(ResolvePosition!=null)

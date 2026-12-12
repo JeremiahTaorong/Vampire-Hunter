@@ -94,12 +94,15 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 	private static readonly int MaxStepsId = Shader.PropertyToID("_MaxSteps");
 
 	private static readonly int AnisotropiesArrayId = Shader.PropertyToID("_Anisotropies");
+	private static readonly int FogLightIndicesId = Shader.PropertyToID("_FogLightIndices");
+	private static readonly int FogLightCountId = Shader.PropertyToID("_FogLightCount");
 	private static readonly int ScatteringsArrayId = Shader.PropertyToID("_Scatterings");
 	private static readonly int RadiiSqArrayId = Shader.PropertyToID("_RadiiSq");
 
 	private static int LightsParametersLength = UniversalRenderPipeline.maxVisibleAdditionalLights + 1;
 
 	private static readonly float[] Anisotropies = new float[LightsParametersLength];
+	private static readonly float[] FogLightIndices = new float[LightsParametersLength];
 	private static readonly float[] Scatterings = new float[LightsParametersLength];
 	private static readonly float[] RadiiSq = new float[LightsParametersLength];
 
@@ -222,6 +225,8 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
                 cmd,
                 cameraDepthRT,
                 downsampledCameraDepthRTHandle,
+                RenderBufferLoadAction.DontCare,
+                RenderBufferStoreAction.Store,
                 downsampleDepthMaterial,
                 downsampleDepthPassIndex
             );
@@ -232,20 +237,20 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
         using (new ProfilingScope(cmd, profilingSampler))
 		{
 			UpdateVolumetricFogMaterialParameters(volumetricFogMaterial, renderingData.lightData.mainLightIndex, renderingData.lightData.additionalLightsCount, renderingData.lightData.visibleLights);
-			Blitter.BlitCameraTexture(cmd, volumetricFogRenderRTHandle, volumetricFogRenderRTHandle, volumetricFogMaterial, volumetricFogRenderPassIndex);
+			Blitter.BlitCameraTexture(cmd, downsampledCameraDepthRTHandle, volumetricFogRenderRTHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, volumetricFogMaterial, volumetricFogRenderPassIndex);
 
 			int blurIterations = VolumeManager.instance.stack.GetComponent<VolumetricFogVolumeComponent>().blurIterations.value;
 
 			for (int i = 0; i < blurIterations; ++i)
 			{
-				Blitter.BlitCameraTexture(cmd, volumetricFogRenderRTHandle, volumetricFogBlurRTHandle, volumetricFogMaterial, volumetricFogHorizontalBlurPassIndex);
-				Blitter.BlitCameraTexture(cmd, volumetricFogBlurRTHandle, volumetricFogRenderRTHandle, volumetricFogMaterial, volumetricFogVerticalBlurPassIndex);
+				Blitter.BlitCameraTexture(cmd, volumetricFogRenderRTHandle, volumetricFogBlurRTHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, volumetricFogMaterial, volumetricFogHorizontalBlurPassIndex);
+				Blitter.BlitCameraTexture(cmd, volumetricFogBlurRTHandle, volumetricFogRenderRTHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, volumetricFogMaterial, volumetricFogVerticalBlurPassIndex);
 			}
 
 			volumetricFogMaterial.SetTexture(VolumetricFogTextureId, volumetricFogRenderRTHandle);
 
 			RTHandle cameraColorRt = renderingData.cameraData.renderer.cameraColorTargetHandle;
-			Blitter.BlitCameraTexture(cmd, cameraColorRt, volumetricFogUpsampleCompositionRTHandle, volumetricFogMaterial, volumetricFogUpsampleCompositionPassIndex);
+			Blitter.BlitCameraTexture(cmd, cameraColorRt, volumetricFogUpsampleCompositionRTHandle, RenderBufferLoadAction.DontCare, RenderBufferStoreAction.Store, volumetricFogMaterial, volumetricFogUpsampleCompositionPassIndex);
 			Blitter.BlitCameraTexture(cmd, volumetricFogUpsampleCompositionRTHandle, cameraColorRt);
 		}
 
@@ -377,7 +382,7 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 		else
 			volumetricFogMaterial.EnableKeyword("_ADDITIONAL_LIGHTS_CONTRIBUTION_DISABLED");
 		
-		UpdateLightsParameters(volumetricFogMaterial, fogVolume, enableMainLightContribution, enableAdditionalLightsContribution, mainLightIndex, visibleLights);
+		UpdateLightsParameters(volumetricFogMaterial, fogVolume, enableMainLightContribution, enableAdditionalLightsContribution, mainLightIndex, additionalLightsCount, visibleLights);
 
 		volumetricFogMaterial.SetInteger(FrameCountId, Time.renderedFrameCount % 64);
 		volumetricFogMaterial.SetInteger(CustomAdditionalLightsCountId, additionalLightsCount);
@@ -402,8 +407,9 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 	/// <param name="enableMainLightContribution"></param>
 	/// <param name="enableAdditionalLightsContribution"></param>
 	/// <param name="mainLightIndex"></param>
+	/// <param name="additionalLightsCount"></param>
 	/// <param name="visibleLights"></param>
-	private static void UpdateLightsParameters(Material volumetricFogMaterial, VolumetricFogVolumeComponent fogVolume, bool enableMainLightContribution, bool enableAdditionalLightsContribution, int mainLightIndex, NativeArray<VisibleLight> visibleLights)
+	private static void UpdateLightsParameters(Material volumetricFogMaterial, VolumetricFogVolumeComponent fogVolume, bool enableMainLightContribution, bool enableAdditionalLightsContribution, int mainLightIndex, int additionalLightsCount, NativeArray<VisibleLight> visibleLights)
 	{
 		// TODO: Forward+ and deferred+ visibleLights.Length is 256. In forward, it is 257 so the main light is considered apart. In deferred it seems to not have any limit (seen 1.6k and beyond).
 		// All rendering paths have maxVisibleAdditionalLights at 256.
@@ -420,6 +426,7 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 		if (enableAdditionalLightsContribution)
 		{
 			int additionalLightIndex = 0;
+			int fogLightCount = 0;
 
 			for (int i = 0; i <= lastIndex; ++i)
 			{
@@ -430,7 +437,8 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 				float scattering = 0.0f;
 				float radius = 0.0f;
 
-				if (visibleLights[i].light.TryGetComponent(out VolumetricAdditionalLight volumetricLight))
+				Light light = visibleLights[i].light;
+				if (light && light.TryGetComponent(out VolumetricAdditionalLight volumetricLight))
 				{
 					if (volumetricLight.gameObject.activeInHierarchy && volumetricLight.enabled)
 					{
@@ -442,8 +450,15 @@ public sealed class VolumetricFogRenderPass : ScriptableRenderPass
 
 				Anisotropies[additionalLightIndex] = anisotropy;
 				Scatterings[additionalLightIndex] = scattering;
-				RadiiSq[additionalLightIndex++] = radius * radius;
+				RadiiSq[additionalLightIndex] = radius * radius;
+				// Preserve URP light indices and accumulation order while skipping non-contributors.
+				if (additionalLightIndex < additionalLightsCount && scattering > 0f)
+					FogLightIndices[fogLightCount++] = additionalLightIndex;
+				additionalLightIndex++;
 			}
+			volumetricFogMaterial.SetInteger(FogLightCountId, fogLightCount);
+			if (fogLightCount > 0)
+				volumetricFogMaterial.SetFloatArray(FogLightIndicesId, FogLightIndices);
 		}
 
 		if (enableMainLightContribution || enableAdditionalLightsContribution)

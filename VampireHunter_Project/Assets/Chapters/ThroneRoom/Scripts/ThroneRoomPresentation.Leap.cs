@@ -16,7 +16,7 @@ public partial class ThroneRoomPresentation
     float LeapAcceleration => mentor ? 24f : LeapGravity;
     float AirTime => 2f * liftSpeed / LeapAcceleration;
     float PushDuration => mentor ? 0.17f : 0.10f;
-    float LandingDuration => mentor ? 0.32f : 0.19f;
+    float LandingDuration => mentor ? (mentorAerialSlash != null ? 0.46f : 0.32f) : 0.19f;
     public bool WaitingForLeapCut => leapPhase == LeapPhase.Push ||
         (Airborne && leapClock < AirTime - MentorContact - 0.035f);
     public bool PlaysMentorJumpChop => mentor && mentorJumpChopAvailable && UsesDuelFootwork && InLeap;

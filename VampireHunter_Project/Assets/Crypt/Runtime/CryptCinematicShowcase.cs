@@ -24,12 +24,17 @@ namespace VampireHunter.Crypt
         {
             complete=false;var chapter=reviewChapter=FindObjectOfType<CryptChapter>();var sequence=Camera.main.GetComponent<CryptCinematics>();
             chapter.SetPreset(0);sequence.PlayEntrance(true);
-            while(DemoGameplayGate.InputBlocked)yield return null;
+            yield return WaitForSequence(sequence);
             chapter.Warp(new Vector3(0,0,18.8f));chapter.Interact("seal");
-            while(DemoGameplayGate.InputBlocked)yield return null;
+            yield return WaitForSequence(sequence);
             chapter.SetPreset(1);sequence.PlayGuardian(true);
-            while(DemoGameplayGate.InputBlocked)yield return null;
+            yield return WaitForSequence(sequence);
             complete=true;chapter.Interact("preparation");chapter.enabled=false;
+        }
+        static IEnumerator WaitForSequence(CryptCinematics sequence)
+        {
+            while(sequence.IsPlayingSequence || CinematicChapterReveal.BlocksInput ||
+                CryptEntranceCinematic.BlocksInput || DemoGameplayGate.InputBlocked)yield return null;
         }
         void Replay(){var chapter=reviewChapter;chapter.enabled=true;if(chapter.PreparationOpen)chapter.TogglePreparation();StartCoroutine(Show());}
         void Update(){if(complete && Input.GetKeyDown(KeyCode.R))Replay();}

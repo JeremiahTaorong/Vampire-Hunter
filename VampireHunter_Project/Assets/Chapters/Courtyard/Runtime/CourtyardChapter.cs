@@ -25,6 +25,8 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
             CourtyardInteraction.Kind.Inscription => State.inscription,
             CourtyardInteraction.Kind.Checkpoint => State.checkpoint == "room01.entrance" || State.checkpoint == "room01.chapel",
             CourtyardInteraction.Kind.LibraryDoor => openedContinuousLibrary || (IsDelivery && State.courtyardConclusion && !RequiresLibraryDoorInteraction),
+            CourtyardInteraction.Kind.CureFragment => UnifiedGameState.LoadCurrent().fragmentCourtyard,
+            CourtyardInteraction.Kind.PurificationRelic => UnifiedGameState.LoadCurrent().HasClaimed("room01.purification_relic"),
             _ => false
         };
     }
@@ -354,6 +356,37 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
                     ? CourtyardRegionLink.OrbitPrologueScene : CourtyardRegionLink.PrologueScene;
                 if(!Application.CanStreamedLevelBeLoaded(prologue)) {message="Prologue scene is not installed in this build.";return false;}
                 State.prologueComplete=true;State.returnScene=SceneManager.GetActiveScene().name;Save();loading=true;movement.TakeManualControl();movement.enabled=false;CourtyardRegionLink.PreparePrologueReturn();SceneManager.LoadSceneAsync(prologue);return true;
+            case CourtyardInteraction.Kind.CureFragment:
+                {
+                    var unified = UnifiedGameState.LoadCurrent();
+                    if (unified.fragmentCourtyard) return false;
+                    unified.fragmentCourtyard = true;
+                    unified.MarkClaimed("room01.cure_fragment");
+                    UnifiedGameState.SaveCurrent();
+                    FieldNotesJournal.Ensure().Record("room01.fragment");
+                    foreach (var it in interactions)
+                        if (it && it.kind == CourtyardInteraction.Kind.CureFragment)
+                            it.GetComponentInChildren<GothicRelicVisual>(true)?.SetTaken(true);
+                    Save();
+                    Tell("Cure fragment recovered (" + unified.FragmentCount + "/3). Keep it for the final cure.",
+                        "拾得解药碎片（" + unified.FragmentCount + "/3）。妥善保管以备终局治愈。");
+                    return true;
+                }
+            case CourtyardInteraction.Kind.PurificationRelic:
+                {
+                    var unified = UnifiedGameState.LoadCurrent();
+                    if (unified.HasClaimed("room01.purification_relic")) return false;
+                    unified.MarkClaimed("room01.purification_relic");
+                    unified.purificationRelics++;
+                    UnifiedGameState.SaveCurrent();
+                    foreach (var it in interactions)
+                        if (it && it.kind == CourtyardInteraction.Kind.PurificationRelic)
+                            it.GetComponentInChildren<GothicRelicVisual>(true)?.SetTaken(true);
+                    Save();
+                    Tell("Consecrated ash collected. Press [3] or [L] outside combat after infection to purge 15 Corruption.",
+                        "获得便携净化圣物「洁净圣灰」。感染后于非战斗时按 [3] 或 [L] 可清除 15 点腐化。");
+                    return true;
+                }
         }
         return false;
     }

@@ -116,11 +116,15 @@ public sealed class DemoPresentation : MonoBehaviour
     void OnGUI()
     {
         if (!IsPlaying) return;
-        var old = GUI.matrix; GUI.matrix = Matrix4x4.Scale(new Vector3(Screen.width / 1440f, Screen.height / 900f, 1));
-        var style = new GUIStyle(GUI.skin.label) { font = CourtyardText.Chinese ? CourtyardText.ChineseFont : null, fontSize = 24, alignment = TextAnchor.MiddleCenter, wordWrap = true };
-        GUI.Box(new Rect(0, 0, 1440, 65), ""); GUI.Box(new Rect(0, 770, 1440, 130), "");
-        GUI.Label(new Rect(180, 785, 1080, 58), Subtitle ?? "", style);
-        style.fontSize = 18; GUI.Label(new Rect(180, 848, 1080, 36), Paused ? CourtyardText.Get("PAUSED / Esc to resume / hold Esc to skip", "已暂停 / 按 Esc 继续 / 长按 Esc 跳过") : CourtyardText.Get("Esc to pause / hold Esc to skip", "按 Esc 暂停 / 长按 Esc 跳过"), style);
+        var old = GUI.matrix;
+        float scale = Screen.width / 2048f, height = Screen.height / scale;
+        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
+        float bar = height * .085f;
+        StoryUi.Fill(new Rect(0, 0, 2048, bar), Color.black);
+        StoryUi.Fill(new Rect(0, height - bar, 2048, bar), Color.black);
+        StoryUi.Subtitle(new Rect(307, height - bar - 100f, 1434, 76), Subtitle);
+        var style = StoryUi.Text(20, true);
+        GUI.Label(new Rect(307, height - bar + 12f, 1434, 36), Paused ? CourtyardText.Get("PAUSED / Esc to resume / hold Esc to skip", "已暂停 / 按 Esc 继续 / 长按 Esc 跳过") : CourtyardText.Get("Esc to pause / hold Esc to skip", "按 Esc 暂停 / 长按 Esc 跳过"), style);
         GUI.matrix = old;
     }
 }

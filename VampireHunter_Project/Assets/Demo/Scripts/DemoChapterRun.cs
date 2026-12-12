@@ -10,15 +10,19 @@ public sealed class DemoChapterHandoff
     public int bp;
     public int committedC;
     public int potions = 2;
+    public int purificationRelics;
+    public int altarVow;
     public bool infected;
     public bool permanentFallen;
     public bool burstEquipped;
     public bool mistUnlocked;
+    public bool slotAIsBlood;
+    public bool slotBIsBlood;
 }
 
 public static class DemoChapterRun
 {
-    public const int FallenThreshold = 80;
+    public const int FallenThreshold = HunterRules.FallenThreshold;
     public static bool EnteringChapelFromFinale { get; set; }
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void Reset() => EnteringChapelFromFinale = false;
@@ -63,6 +67,25 @@ public static class DemoChapterRun
         save.arrival = handoff;
         save.arrivalPending = handoff != null;
         save.ritualFragment |= ritualFragment;
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.resumeChapter = chapter;
+        if (ritualFragment) unified.fragmentCrypt = true;
+        if (handoff != null)
+        {
+            unified.hp = Mathf.Clamp(handoff.hp, 1, unified.MaxHP);
+            unified.bp = Mathf.Clamp(handoff.bp, 0, unified.MaxBP(false));
+            unified.committedC = Mathf.Clamp(handoff.committedC, 0, HunterRules.CorruptionMax);
+            unified.potions = Mathf.Clamp(handoff.potions, 0, HunterRules.MaxPotions);
+            unified.purificationRelics = Mathf.Max(unified.purificationRelics, handoff.purificationRelics);
+            if (handoff.altarVow != 0) unified.chapelAltarVow = handoff.altarVow;
+            unified.infected |= handoff.infected;
+            unified.permanentFallen |= handoff.permanentFallen;
+            if (handoff.burstEquipped) { unified.bloodBurstUnlocked = true; unified.slotAIsBlood = true; }
+            if (handoff.mistUnlocked) unified.bloodMistUnlocked = true;
+            unified.slotAIsBlood = handoff.slotAIsBlood || unified.slotAIsBlood;
+            unified.slotBIsBlood = handoff.slotBIsBlood || unified.slotBIsBlood;
+        }
+        UnifiedGameState.SaveCurrent();
         if (chapter == 2) save.destination = CourtyardLibraryConnection.HallCheckpoint;
         if (handoff != null && chapter == 2) save.hp = Mathf.Clamp(handoff.hp, 1, 100);
         save.fieldNotes = FieldNotesJournal.Ensure().ExportRecords();
@@ -131,6 +154,7 @@ public static class DemoChapterRun
             save.ritualFragment = chapter >= 6;
         }
         save.Write();
+        UnifiedGameState.ResetForNewRun(chapter);
         return Load(chapter);
     }
 

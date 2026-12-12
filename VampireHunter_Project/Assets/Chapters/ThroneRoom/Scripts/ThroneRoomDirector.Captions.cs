@@ -143,17 +143,6 @@ public partial class ThroneRoomDirector
         else if (cancel) CancelAltarInspection();
     }
 
-    void DrawFinalPartTitle(Rect screen)
-    {
-        float elapsed = Time.unscaledTime - finalPartTitleStarted;
-        if (elapsed >= FinalPartTitleDuration) return;
-
-        float fadeIn = Mathf.SmoothStep(0f, 1f, elapsed / 0.34f);
-        float fadeOut = Mathf.SmoothStep(0f, 1f, (FinalPartTitleDuration - elapsed) / 0.42f);
-        PrepareCaptions();
-        ShadowLabel(screen, FinaleText.T("FINAL PART"), endingTitleStyle, new Color(Ivory.r, Ivory.g, Ivory.b, fadeIn * fadeOut));
-    }
-
     void DrawFinaleEnding()
     {
         var fullScreen = new Rect(0f, 0f, Screen.width, Screen.height);

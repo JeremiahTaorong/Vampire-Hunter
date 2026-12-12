@@ -9,7 +9,7 @@ public static class StoryUi
     static Texture2D panel, selected, row;
     static readonly System.Collections.Generic.Dictionary<(int, bool, bool, Font), GUIStyle> textStyleCache =
         new System.Collections.Generic.Dictionary<(int, bool, bool, Font), GUIStyle>();
-    static GUIStyle diamondMarkerStyle;
+    static GUIStyle diamondMarkerStyle, subtitleStyle;
 
     public static GUIStyle Text(int size, bool center=false, bool gold=false)
     {
@@ -39,6 +39,34 @@ public static class StoryUi
         return style;
     }
     public static void Fill(Rect rect,Color color){var old=GUI.color;GUI.color=color;GUI.DrawTexture(rect,Texture2D.whiteTexture);GUI.color=old;}
+    // Start with a clean style: skin labels may carry a background or a grey text tint.
+    // Narration and gameplay subtitles share the same type, colour and fine shadow.
+    public static void Subtitle(Rect rect, string copy, float alpha = 1f, Font font = null)
+    {
+        if (string.IsNullOrWhiteSpace(copy) || alpha <= 0f) return;
+        var tint = GUI.color;
+        var contentTint = GUI.contentColor;
+        bool enabled = GUI.enabled;
+        GUI.enabled = true;
+        GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp01(alpha));
+        GUI.contentColor = Color.white;
+        if (subtitleStyle == null) subtitleStyle = new GUIStyle
+        {
+            fontSize = 26,
+            alignment = TextAnchor.MiddleCenter,
+            wordWrap = true,
+            richText = false
+        };
+        var style = subtitleStyle;
+        style.font = font ? font : (CourtyardText.Chinese ? CourtyardText.ChineseFont : TextCached(26).font);
+        style.normal.textColor = new Color(0f, 0f, 0f, .85f);
+        GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), copy, style);
+        style.normal.textColor = Paper;
+        GUI.Label(rect, copy, style);
+        GUI.enabled = enabled;
+        GUI.color = tint;
+        GUI.contentColor = contentTint;
+    }
     static readonly System.Collections.Generic.Dictionary<string,Texture2D> skins=new System.Collections.Generic.Dictionary<string,Texture2D>();
     static float RoundedDistance(float x,float y,float w,float h,float radius)
     {

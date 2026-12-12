@@ -1,6 +1,6 @@
-# Vampire Hunter | 正式版
+# 长夜无赦 · The Unshriven Night
 
-正式 Unity 工程来自 2026-12-09 桌面版本，使用 **Unity 2022.3.62f3 / URP**。
+正式 Unity 工程来自 2026-12-12 发布的桌面版本，使用 **Unity 2022.3.62f3 / URP**。
 
 ## 组员下载和修改章节
 
@@ -39,7 +39,7 @@
 
 ## 试玩与文档
 
-- 成品试玩请到 [GitHub Releases](https://github.com/JeremiahTaorong/Vampire-Hunter/releases)。
+- macOS 试玩包可从 [GitHub Releases](https://github.com/JeremiahTaorong/Vampire-Hunter/releases/latest) 下载。
 - [开发与构建交接](Docs/HANDOFF_20261208.md) · [更新记录](Docs/CHANGE_LOG.md)
 
 Unity 缓存、个人编辑器设置和构建中间产物请留在本地。第三方资产各自保留原许可证。

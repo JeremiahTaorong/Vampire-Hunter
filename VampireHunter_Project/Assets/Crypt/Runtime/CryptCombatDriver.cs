@@ -23,7 +23,9 @@ namespace VampireHunter.Crypt
         GameObject entranceBoundary;
         CryptInteractionFocus interactionFocus;
         CryptCameraObstruction obstruction;
+        DemoCamera demoCamera;
         public bool Inspecting=>inspecting;
+        public float AbsorbHoldProgress => Mathf.Clamp01(absorbHeld / .35f);
         public bool Automated;
         public bool ChapterActionReady => Fighter && Fighter.Alive && !Fighter.GuardHeld &&
             (Fighter.State==CombatState.Free || Fighter.State==CombatState.Recovery || Fighter.State==CombatState.Attack && Fighter.CanCancel());
@@ -47,12 +49,27 @@ namespace VampireHunter.Crypt
             interactionFocus.Driver=this;
             obstruction=Arena.view.GetComponent<CryptCameraObstruction>();
             if(!obstruction)obstruction=Arena.view.gameObject.AddComponent<CryptCameraObstruction>();
-            obstruction.Driver=this;Arena.CameraRig.ResolvePosition=obstruction.Resolve;
+            obstruction.Driver=this;
+            demoCamera = Arena.view.GetComponent<DemoCamera>() ?? Arena.view.gameObject.AddComponent<DemoCamera>();
+            demoCamera.orbit = true;
+            demoCamera.target = Fighter ? Fighter.transform : transform;
+            demoCamera.ChapterCombat = Arena;
+            demoCamera.startYaw = transform.eulerAngles.y;
+            demoCamera.ResetOrbit();
+            demoCamera.ExternalInputBlocked = () => Chapter.BlocksActions || inspecting || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen;
+            demoCamera.ExternalPointerBlocked = () => Chapter.IsHudPoint(Input.mousePosition);
+            demoCamera.enabled = true;
+            Arena.ChapterCamera = demoCamera;
             Arena.TargetEligible=target=>target.gameObject!=Chapter.elite.gameObject || Chapter.progress.InCombat;
             var fill=new GameObject("New combat camera soft fill").AddComponent<Light>();
             fill.transform.SetParent(Arena.view.transform,false);fill.transform.localPosition=Vector3.forward*1.6f;
             fill.type=LightType.Point;fill.color=new Color(.55f,.65f,.85f);fill.intensity=2.2f;fill.range=7f;fill.shadows=LightShadows.None;
             BindTorch();
+            if (Fighter) Fighter.PerfectDodged += OnPerfectDodge;
+        }
+        void OnPerfectDodge(Vector3 pos)
+        {
+            if (Chapter) Chapter.OnPerfectDodge();
         }
         void BindTorch()
         {
@@ -76,11 +93,17 @@ namespace VampireHunter.Crypt
         {
             if(value && !captured)lookAfter=Time.unscaledTime+.08f;
             captured=value;
+            if(demoCamera && !Automated)
+            {
+                if(value) demoCamera.CaptureMouse();
+                else demoCamera.ReleaseMouse(false);
+                return;
+            }
             if(!Automated){Cursor.lockState=value?CursorLockMode.Locked:CursorLockMode.None;Cursor.visible=!value;}
         }
         void Update()
         {
-            bool externalUi = DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput;
+            bool externalUi = DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen;
             bool paused=Chapter.BlocksActions || inspecting || externalUi;
             bool blocked=paused || !health || health.IsDead;
             Fighter.hasControl=!blocked;
@@ -106,13 +129,47 @@ namespace VampireHunter.Crypt
         }
         public void ProcessInput(CryptInputFrame input)
         {
-            if(DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput)return;
+            if(DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen)return;
             if(health.IsDead)return;
             if(!input.Absorb){absorbHeld=0;absorbRequiresRelease=false;}
             if(inspecting && (input.Escape || input.Inspect)){CloseInspection();return;}
             if(inspecting)return;
             if(input.Escape){if(Chapter.ModalOpen)Chapter.CloseModal();else if(Chapter.PreparationOpen)Chapter.TogglePreparation();return;}
             if(Input.GetKeyDown(KeyCode.P) && !Chapter.ModalOpen && !Chapter.BlocksActions){Chapter.TogglePreparation();return;}
+            if(Input.GetKeyDown(KeyCode.L) && !Chapter.ModalOpen && !Chapter.BlocksActions && !Chapter.progress.InCombat)
+            {
+                var unified = UnifiedGameState.LoadCurrent();
+                unified.infected |= Chapter.progress.infected;
+                unified.bloodBurstUnlocked |= Chapter.progress.infected;
+                unified.holyWaterUnlocked = true;
+                unified.silverDashUnlocked = true;
+                unified.committedC = Chapter.progress.committedC;
+                unified.permanentFallen = Chapter.progress.permanentFallen;
+                unified.potions = Chapter.progress.potions;
+                UnifiedGameState.SaveCurrent();
+                SkillLoadoutOverlay.Ensure().Open(false, () =>
+                {
+                    var latest = UnifiedGameState.LoadCurrent();
+                    Chapter.progress.burstEquipped = latest.ActiveSlotAIsBlood(Chapter.progress.TemporaryFallen);
+                    Chapter.progress.committedC = latest.committedC;
+                });
+                return;
+            }
+            if(Input.GetKeyDown(KeyCode.Alpha3) && !Chapter.ModalOpen && !Chapter.BlocksActions)
+            {
+                var unified = UnifiedGameState.LoadCurrent();
+                unified.infected |= Chapter.progress.infected;
+                unified.committedC = Chapter.progress.committedC;
+                unified.permanentFallen = Chapter.progress.permanentFallen;
+                if (unified.TryUsePurificationRelic(Chapter.progress.InCombat, out int reduced, out string en, out string zh))
+                {
+                    Chapter.progress.committedC = unified.committedC;
+                    UnifiedGameState.SaveCurrent();
+                    Fighter.Tell(CourtyardText.Get("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+                }
+                else Fighter.Tell(CourtyardText.Get(en, zh));
+                return;
+            }
             if(Chapter.BlocksActions){absorbHeld=0;return;}
             if(input.Inspect)
             {
@@ -121,21 +178,20 @@ namespace VampireHunter.Crypt
                 return;
             }
             if(Input.GetKeyDown(KeyCode.T) && Fighter && Fighter.weapon) Fighter.weapon.ToggleTorch();
-            if(input.Tab)Capture(!captured);
-            if(input.Recenter)Arena.yaw=transform.eulerAngles.y;
-            bool pointerUI=!captured && (input.PointerOverUI || Chapter.IsHudPoint(input.Pointer));
+            if(input.Recenter && demoCamera) demoCamera.RestoreConnectionView(transform.eulerAngles.y, demoCamera.startPitch, demoCamera.MouseLookActive);
+            bool mouseCaptured = demoCamera ? demoCamera.MouseLookActive : captured;
+            bool pointerUI=!mouseCaptured && (input.PointerOverUI || Chapter.IsHudPoint(input.Pointer));
             if(input.Lock && !pointerUI)
             {
-                Arena.ToggleTargetLock();Capture(true);
+                Arena.ToggleTargetLock();if(demoCamera) demoCamera.CaptureMouse();
                 if(!Arena.Locked && Chapter.elite && Vector3.Distance(transform.position,Chapter.elite.transform.position)<=12)
                     Chapter.RejectUnstartedGuardian(Chapter.elite.GetComponent<DemoEnemy>());
             }
-            if(Mathf.Abs(input.Wheel)>.01f)Arena.ScrollTargets(input.Wheel);
-            if(captured && Time.unscaledTime>=lookAfter)Arena.ApplyLook(input.Look);
+            if(Mathf.Abs(input.Wheel)>.01f && Arena.Locked)Arena.ScrollTargets(input.Wheel);
             Fighter.target=Arena.Locked;
             Fighter.moveInput=Quaternion.Euler(0,Arena.CameraYaw,0)*Vector3.ClampMagnitude(new Vector3(input.Move.x,0,input.Move.y),1);
             Fighter.sprint=input.Sprint;
-            Fighter.SetGuardHeld(captured && !pointerUI && input.Guard);
+            Fighter.SetGuardHeld(mouseCaptured && !pointerUI && input.Guard);
             var interaction=NearestInteraction();
             if(input.Interact && ChapterActionReady && interaction)
             {
@@ -151,13 +207,35 @@ namespace VampireHunter.Crypt
             else absorbHeld=0;
             if(input.Burst && ChapterActionReady && !pointerUI)
             {
+                var unified = UnifiedGameState.LoadCurrent();
+                bool useBloodA = Chapter.progress.infected && (Chapter.progress.Fallen || Chapter.progress.burstEquipped);
                 Vector2 aim=captured?new Vector2(Screen.width*.5f,Screen.height*.5f):input.Pointer;
-                if(Physics.Raycast(Arena.view.ScreenPointToRay(aim),out var hit,100,1<<8) && Chapter.TryBurst(hit.point))return;
+                if (!useBloodA && unified.CanUseHolyA)
+                {
+                    Vector3 holyPoint = ResolveSkillPoint(aim);
+                    Fighter.TryStartHolyWater(holyPoint);
+                    return;
+                }
+                else
+                {
+                    Vector3 burstPoint = ResolveSkillPoint(aim);
+                    if (Chapter.TryBurst(burstPoint)) return;
+                }
+            }
+            if(Input.GetKeyDown(KeyCode.C) && ChapterActionReady && !pointerUI)
+            {
+                var unified = UnifiedGameState.LoadCurrent();
+                if (!Chapter.progress.Fallen && unified.CanUseHolyB && !unified.ActiveSlotBIsBlood(Chapter.progress.TemporaryFallen))
+                {
+                    Vector3 dashDir = Fighter.moveInput.sqrMagnitude > 0.05f ? Fighter.moveInput.normalized : transform.forward;
+                    Fighter.TryStartSilverDash(dashDir);
+                    return;
+                }
             }
             if((input.Potion || Input.GetKeyDown(KeyCode.H)) && ChapterActionReady && Chapter.TryHeal(false))return;
             if(input.Regenerate && ChapterActionReady && Chapter.TryHeal(true))return;
-            if(input.Click && !captured && !pointerUI){Capture(true);return;}
-            if(input.Click && captured && !pointerUI)
+            if(input.Click && !mouseCaptured && !pointerUI){Capture(true);return;}
+            if(input.Click && mouseCaptured && !pointerUI)
             {
                 if(!Chapter.TryPreparationGuardianAttack())Fighter.Request(CombatCommand.Light);
             }
@@ -231,6 +309,7 @@ namespace VampireHunter.Crypt
             bool enabled=Fighter.body.enabled;Fighter.body.enabled=false;transform.position=point;Fighter.body.enabled=enabled;
             RememberSafePoint(point);
             Arena.CameraRig.Reset();
+            if(demoCamera) demoCamera.RestoreConnectionView(transform.eulerAngles.y, demoCamera.startPitch, demoCamera.MouseLookActive);
             if(obstruction)obstruction.ResetPose();
             Physics.SyncTransforms();
         }
@@ -255,6 +334,34 @@ namespace VampireHunter.Crypt
             }
             GUI.matrix=matrix;
         }
-        void OnDestroy(){Capture(false);if(Arena){Arena.CameraRig.ResolvePosition=null;Arena.TargetEligible=null;}if(entranceBoundary)Destroy(entranceBoundary);}
+        Vector3 ResolveSkillPoint(Vector2 aim)
+        {
+            if (Arena && Arena.view)
+            {
+                var ray = Arena.view.ScreenPointToRay(aim);
+                bool hasHit = Physics.Raycast(ray, out var hit, 100f, 1 << 8);
+                if (Chapter && Chapter.progress.InCombat && Chapter.elite && Chapter.elite.gameObject.activeSelf)
+                {
+                    Vector3 bossPos = Chapter.elite.transform.position;
+                    if (Vector3.Distance(transform.position, bossPos) <= 16f)
+                    {
+                        if (hasHit && Vector3.Distance(hit.point, bossPos) <= 4.5f) return hit.point;
+                        return bossPos;
+                    }
+                }
+                if (hasHit) return hit.point;
+                var floor = new Plane(Vector3.up, transform.position);
+                if (floor.Raycast(ray, out float enter) && enter > 0.2f && enter < 25f)
+                {
+                    Vector3 pt = ray.GetPoint(enter);
+                    Vector3 delta = pt - transform.position;
+                    delta.y = 0f;
+                    if (delta.magnitude > 9f) pt = transform.position + delta.normalized * 9f;
+                    return pt;
+                }
+            }
+            return transform.position + transform.forward * 4.2f;
+        }
+        void OnDestroy(){if(Fighter)Fighter.PerfectDodged-=OnPerfectDodge;Capture(false);if(Arena){Arena.CameraRig.ResolvePosition=null;Arena.TargetEligible=null;}if(entranceBoundary)Destroy(entranceBoundary);}
     }
 }

@@ -21,6 +21,8 @@ public sealed partial class Room06World : MonoBehaviour
     public static readonly Vector3 Vestry = new Vector3(24, 0, -3);
     public static readonly Vector3 CacheWest = new Vector3(-26, 0, 4);
     public static readonly Vector3 CacheSouth = new Vector3(6, 0, -40);
+    public static readonly Vector3 CureFragment = new Vector3(-6.2f, 0, 5.2f);
+    public static readonly Vector3 PurificationRelic = new Vector3(26, 0, 4);
     public static readonly Vector3 SanctumEntrance = new Vector3(0, 0, 16.15f);
     public BoxCollider Seal { get; private set; }
     [SerializeField] Room06WorldPalette kit;
@@ -48,6 +50,11 @@ public sealed partial class Room06World : MonoBehaviour
     {
         if (id != null && lamps.TryGetValue(id, out var light))
             light.intensity = lampValues[id] * (used ? .34f : 1f);
+        if (id != null && targets.TryGetValue(id, out var target) && target)
+        {
+            var visual = target.GetComponentInChildren<GothicRelicVisual>(true);
+            if (visual) visual.SetTaken(used);
+        }
     }
 
     void OnEnable()

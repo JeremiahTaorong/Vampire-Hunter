@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Xml.Linq;
 using Unity.AI.Navigation;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -18,7 +19,10 @@ public static class Room01Build
         // A running player can read later scenes from the bundle long after startup.
         // Keep each build in a fresh directory so an older player never reads new scene files.
         string revisionFolder = Path.Combine("ChapterDemo", DateTime.Now.ToString("yyyyMMdd-HHmmssfff"));
-        Build(BuildTarget.StandaloneOSX, "Vampire Hunter Chapter Demo.app", revisionFolder);
+        string output = Build(BuildTarget.StandaloneOSX, DemoChapterLauncher.GameTitleChinese + ".app", revisionFolder);
+#if UNITY_EDITOR_OSX
+        SetMacDisplayNames(output);
+#endif
     }
 
     const string Library = "Assets/Chapters/LibraryHall/Scenes/LibraryHall_Presentation_Detail.unity";
@@ -50,7 +54,7 @@ public static class Room01Build
         AssetDatabase.SaveAssets();
     }
 
-    static void Build(BuildTarget target, string filename, string folder = "Room01")
+    static string Build(BuildTarget target, string filename, string folder = "Room01")
     {
         if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone,target))
             throw new InvalidOperationException("Unity platform support is not installed for "+target);
@@ -67,5 +71,51 @@ public static class Room01Build
         if(result.summary.result!=BuildResult.Succeeded)
             throw new InvalidOperationException("Room 01 build failed: "+result.summary.result);
         UnityEngine.Debug.Log("ROOM01 BUILD PASS "+result.summary.totalSize+" bytes");
+        return output;
     }
+
+#if UNITY_EDITOR_OSX
+    static void SetMacDisplayNames(string appPath)
+    {
+        // Keep the Unity product identity for the existing saves and PlayerPrefs.
+        string plistPath = Path.Combine(appPath, "Contents", "Info.plist");
+        var plist = XDocument.Load(plistPath);
+        var entries = plist.Root.Element("dict");
+        SetPlistString(entries, "CFBundleName", DemoChapterLauncher.GameTitleEnglish);
+        SetPlistString(entries, "CFBundleDisplayName", DemoChapterLauncher.GameTitleChinese);
+        // Preserve the plist data without the empty DTD subset emitted by Mono's XML writer.
+        plist.DocumentType?.Remove();
+        plist.Save(plistPath);
+
+        RunMacBundleTool(appPath, "/usr/bin/plutil", "-lint Contents/Info.plist");
+        RunMacBundleTool(appPath, "/usr/bin/codesign", "--force --sign - --preserve-metadata=identifier,entitlements,flags .");
+        UnityEngine.Debug.Log("CHAPTER DEMO DISPLAY NAMES SET");
+    }
+
+    static void RunMacBundleTool(string appPath, string executable, string arguments)
+    {
+        using (var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = executable,
+            WorkingDirectory = appPath,
+            Arguments = arguments,
+            UseShellExecute = false
+        }))
+        {
+            process.WaitForExit();
+            if (process.ExitCode != 0)
+                throw new IOException($"{executable} failed for the renamed macOS bundle.");
+        }
+    }
+
+    static void SetPlistString(XElement entries, string name, string value)
+    {
+        var key = entries.Elements("key").FirstOrDefault(element => element.Value == name);
+        var replacement = new XElement("string", value);
+        if (key == null)
+            entries.Add(new XElement("key", name), replacement);
+        else
+            key.ElementsAfterSelf().First().ReplaceWith(replacement);
+    }
+#endif
 }

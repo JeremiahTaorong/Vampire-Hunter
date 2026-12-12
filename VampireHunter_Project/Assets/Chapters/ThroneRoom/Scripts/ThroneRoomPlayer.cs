@@ -13,10 +13,21 @@ public class ThroneRoomPlayer : MonoBehaviour
     public float bloodDashDistance = 7.5f;
     public float attackRange = 1.9f;
     public float attackDamage = 16f;
-    public int maxHealth = 100;
-    public int maxBlood = 60;
-    public int health = 100;
+    public int maxHealth = HunterRules.BaseMaxHP;
+    public int maxBlood = HunterRules.BaseMaxBP;
+    public int health = HunterRules.BaseMaxHP;
     public int blood = 40;
+    public int potions = 2;
+    int altarVow;
+    float bloodMistCooldown;
+    float regenCooldown;
+    float holyWaterCooldown;
+    float silverDashCooldown;
+    enum HealChannel { None, Potion, Regen }
+    HealChannel activeChannel;
+    float channelEndAt;
+    bool burstWindingUp;
+    bool mistDashing;
 
     public ThroneRoomDirector director;
     public ThroneRoomBoss boss;
@@ -66,8 +77,26 @@ public class ThroneRoomPlayer : MonoBehaviour
     public Vector3 Facing => facing;
     public bool IsDodging => dodgeTimer>0;
     public float BloodBurstCooldownRemaining => Mathf.Max(0f, bloodBurstCooldown);
+    public float BloodMistCooldownRemaining => Mathf.Max(0f, bloodMistCooldown);
+    public float RegenCooldownRemaining => Mathf.Max(0f, regenCooldown);
+    public bool IsChannelingHeal => activeChannel != HealChannel.None;
     public float RangedCooldownRemaining => Mathf.Max(0f, rangedCooldown);
     ThroneRoomCamera duelCamera;
+
+    public void ApplyFormStats(int vow, bool temporaryFallen, bool permanentFallen)
+    {
+        altarVow = vow;
+        maxHealth = HunterRules.ComputeMaxHP(vow, permanentFallen);
+        maxBlood = HunterRules.ComputeMaxBP(vow, temporaryFallen, permanentFallen);
+        health = Mathf.Clamp(health, 0, maxHealth);
+        // F33: Clamp excess BP when exiting Temporary Fallen.
+        blood = Mathf.Clamp(blood, 0, maxBlood);
+    }
+
+    float DamageMultiplier => HunterRules.ComputeDamageMultiplier(
+        altarVow,
+        director != null && director.IsFallen,
+        director != null && director.preBossPermanentFallen);
 
     void Awake()
     {
@@ -143,8 +172,20 @@ public class ThroneRoomPlayer : MonoBehaviour
         attackCooldown -= dt;
         rangedCooldown -= dt;
         bloodBurstCooldown -= dt;
+        bloodMistCooldown -= dt;
+        regenCooldown -= dt;
+        holyWaterCooldown -= dt;
+        silverDashCooldown -= dt;
         dodgeCooldown -= dt;
         invulnerableTimer -= dt;
+
+        if (activeChannel != HealChannel.None)
+        {
+            ClearGuard();
+            manualVelocity = Vector3.zero;
+            if (Time.time >= channelEndAt) CompleteHealChannel();
+            return;
+        }
 
         Vector3 manual = new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical"));
         bool manualMove = manual.sqrMagnitude > 0.02f;
@@ -180,8 +221,10 @@ public class ThroneRoomPlayer : MonoBehaviour
         if (combatMouse && Input.GetKeyDown(KeyCode.R)) StartSwordCombo();
         if (Input.GetKeyDown(KeyCode.X)) StartLeap();
         if (Input.GetKeyDown(KeyCode.K)) RangedAttack();
-        if (Input.GetKeyDown(KeyCode.C)) BloodMistDash();
-        if (Input.GetKeyDown(KeyCode.Q)) BloodBurst();
+        if (Input.GetKeyDown(KeyCode.C)) TriggerSlotB();
+        if (Input.GetKeyDown(KeyCode.Q)) TriggerSlotA();
+        if (Input.GetKeyDown(KeyCode.Alpha1)) TryStartHealChannel(HealChannel.Potion);
+        if (Input.GetKeyDown(KeyCode.Alpha2)) TryStartHealChannel(HealChannel.Regen);
         if (Input.GetKeyDown(KeyCode.E) && director != null)
         {
             if (!director.TryInspectNearbyLore(this)) director.TryBeginFinale(this);
@@ -214,9 +257,12 @@ public class ThroneRoomPlayer : MonoBehaviour
             return;
         }
 
-        if (dodgeTimer > 0f || facing.sqrMagnitude < 0.01f || (presentationPose != null &&
-            (presentationPose.IsAttacking || presentationPose.IsGuarding ||
-             presentationPose.IsDodging || presentationPose.IsReacting))) return;
+        if (dodgeTimer > 0f || (presentationPose != null &&
+            (presentationPose.IsAttacking || presentationPose.IsDodging || presentationPose.IsReacting))) return;
+
+        if (HasTargetFocus && OpponentOffset.sqrMagnitude > 0.01f)
+            facing = OpponentOffset.normalized;
+        if (facing.sqrMagnitude < 0.01f) return;
 
         Quaternion target = Quaternion.LookRotation(facing);
         transform.rotation = Quaternion.RotateTowards(transform.rotation, target, 780f * dt);
@@ -237,7 +283,10 @@ public class ThroneRoomPlayer : MonoBehaviour
     void MoveManually(Vector3 input)
     {
         Vector3 move = CameraRelative(Vector3.ClampMagnitude(input, 1f));
-        if (move.sqrMagnitude > 0.001f && !guardHeld) facing = move.normalized;
+        if (HasTargetFocus && OpponentOffset.sqrMagnitude > 0.01f)
+            facing = OpponentOffset.normalized;
+        else if (move.sqrMagnitude > 0.001f && !guardHeld)
+            facing = move.normalized;
         float speed = presentationPose != null && presentationPose.IsAttacking ? moveSpeed * 0.32f : moveSpeed;
         bool sprint = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
         if (guardHeld && !IsDodging) speed = CombatFighter.GuardMoveSpeed;
@@ -393,48 +442,200 @@ public class ThroneRoomPlayer : MonoBehaviour
         if (turnIntoRoll) TurnForAction(dodgeDirection, dodgeDuration * 0.62f);
     }
 
-    public const int BloodDashCost = 20;
+    public const int BloodDashCost = HunterRules.BloodMistCost;
     bool UsesBloodPact => director != null && director.StanceChosen && director.AcceptedPower;
+
+    void TriggerSlotA()
+    {
+        var unified = UnifiedGameState.LoadCurrent();
+        bool useBlood = (director != null && director.IsFallen) || unified.ActiveSlotAIsBlood(director != null && director.TemporaryFallen);
+        if (!useBlood && unified.CanUseHolyA) CastHolyWater();
+        else BloodBurst();
+    }
+
+    void TriggerSlotB()
+    {
+        var unified = UnifiedGameState.LoadCurrent();
+        bool useBlood = (director != null && director.IsFallen) || unified.ActiveSlotBIsBlood(director != null && director.TemporaryFallen);
+        if (!useBlood && unified.CanUseHolyB) CastSilverDash();
+        else BloodMistDash();
+    }
+
+    void TryStartHealChannel(HealChannel kind)
+    {
+        if (activeChannel != HealChannel.None || mistDashing || burstWindingUp || dodgeTimer > 0f || health <= 0) return;
+        if (health >= maxHealth) { director?.ShowMessage(CourtyardText.Get("Health is already full.", "生命值已满。")); return; }
+        bool fallen = director != null && director.IsFallen;
+        if (kind == HealChannel.Potion)
+        {
+            if (fallen) { director?.ShowMessage(CourtyardText.Get("Potions are disabled in Fallen form.", "堕落形态下无法饮用普通药剂。")); return; }
+            if (potions <= 0) { director?.ShowMessage(CourtyardText.Get("No potions remain.", "药剂已用尽。")); return; }
+            activeChannel = HealChannel.Potion;
+            channelEndAt = Time.time + HunterRules.PotionChannelDuration;
+            ClearGuard();
+            director?.ShowMessage(CourtyardText.Get("Drinking potion...", "正在饮用药剂……"));
+        }
+        else if (kind == HealChannel.Regen)
+        {
+            if (regenCooldown > 0f) { director?.ShowMessage(CourtyardText.Get("Blood regeneration is cooling down.", "血能再生冷却中。")); return; }
+            if (blood < HunterRules.RegenCost) { director?.ShowMessage(CourtyardText.Get("Not enough BP for Blood Regeneration.", "血能不足，无法施放血能再生。")); return; }
+            activeChannel = HealChannel.Regen;
+            channelEndAt = Time.time + HunterRules.RegenChannelDuration;
+            ClearGuard();
+            director?.ShowMessage(CourtyardText.Get("Channeling blood regeneration...", "正在引导血能再生……"));
+        }
+    }
+
+    void CompleteHealChannel()
+    {
+        HealChannel done = activeChannel;
+        activeChannel = HealChannel.None;
+        bool fallen = director != null && director.IsFallen;
+        if (done == HealChannel.Potion)
+        {
+            if (fallen || potions <= 0) return;
+            potions--;
+            int heal = HunterRules.ComputePotionHeal(true);
+            health = Mathf.Min(maxHealth, health + heal);
+            var unified = UnifiedGameState.LoadCurrent();
+            unified.potions = potions;
+            UnifiedGameState.SaveCurrent();
+            director?.ShowMessage(CourtyardText.Get("Potion consumed · HP +" + heal, "已饮用药剂 · 生命 +" + heal));
+        }
+        else if (done == HealChannel.Regen)
+        {
+            if (blood < HunterRules.RegenCost) return;
+            blood -= HunterRules.RegenCost;
+            regenCooldown = HunterRules.RegenCooldown;
+            if (!fallen) director?.AddPendingCorruption(HunterRules.RegenCorruption);
+            int heal = HunterRules.ComputeRegenHeal(fallen);
+            health = Mathf.Min(maxHealth, health + heal);
+            director?.ShowMessage(CourtyardText.Get("Blood regeneration · HP +" + heal, "血能再生完成 · 生命 +" + heal));
+        }
+    }
+
+    void CastHolyWater()
+    {
+        if (director == null || boss == null || !boss.CombatActive || !boss.IsAlive) return;
+        if (dodgeTimer > 0f || mistDashing || burstWindingUp || holyWaterCooldown > 0f) return;
+        int sequence = ++attackSequence;
+        StartCoroutine(WindupAndCastHolyWater(sequence));
+    }
+
+    System.Collections.IEnumerator WindupAndCastHolyWater(int sequence)
+    {
+        burstWindingUp = true;
+        float started = Time.time;
+        while (Time.time - started < HunterRules.HolyWaterWindup)
+        {
+            if (sequence != attackSequence || health <= 0 || dodgeTimer > 0f) { burstWindingUp = false; yield break; }
+            yield return null;
+        }
+        burstWindingUp = false;
+        if (sequence != attackSequence || health <= 0 || boss == null || !boss.CombatActive || !boss.IsAlive) yield break;
+        holyWaterCooldown = HunterRules.HolyWaterCooldown;
+        ThroneRoomDuelBurst.GroundWave(transform.position, new Color(0.55f, 0.88f, 1f, 1.35f), HunterRules.HolyWaterRadius + 1.4f, 0.34f);
+        if (HorizontalDistance(transform.position, boss.transform.position) <= HunterRules.HolyWaterRadius + 1.6f)
+            boss.TakeDamage(HunterRules.HolyWaterDamage * DamageMultiplier);
+        director.ShowMessage(CourtyardText.Get("Holy Water · 0 BP · 0 C", "圣水 · 0 血能 · 0 腐化"));
+    }
+
+    void CastSilverDash()
+    {
+        if (director == null || boss == null || !boss.CombatActive || !boss.IsAlive) return;
+        if (dodgeTimer > 0f || mistDashing || silverDashCooldown > 0f) return;
+        silverDashCooldown = HunterRules.SilverDashCooldown;
+        Vector3 direction = CameraRelative(new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical")));
+        if (direction.sqrMagnitude < 0.01f) direction = (boss.transform.position - transform.position).normalized;
+        direction.y = 0f; direction.Normalize();
+        StartCoroutine(SmoothDashCoroutine(direction, HunterRules.SilverDashDistance, HunterRules.SilverDashDuration, HunterRules.SilverDashInvuln, HunterRules.SilverDashDamage, false));
+    }
 
     void BloodMistDash()
     {
         if (director == null || boss == null || !boss.CombatActive || !boss.IsAlive) return;
-        if(dodgeTimer>0 || (presentationPose!=null&&(presentationPose.IsReacting||presentationPose.InLeap)))return;
+        if (dodgeTimer > 0f || mistDashing || bloodMistCooldown > 0f || (presentationPose != null && (presentationPose.IsReacting || presentationPose.InLeap))) return;
         if (blood < BloodDashCost) { director.ShowMessage("Not enough BP for Blood Mist Dash."); return; }
         attackSequence++;
-        ThroneRoomPresentation pose=GetComponent<ThroneRoomPresentation>();
-        if(pose!=null)pose.CancelAttack();
+        ThroneRoomPresentation pose = GetComponent<ThroneRoomPresentation>();
+        if (pose != null) pose.CancelAttack();
         blood -= BloodDashCost;
-        director.AddPendingCorruption(8f);
-        Vector3 start = transform.position;
+        bloodMistCooldown = HunterRules.BloodMistCooldown;
+        if (!director.IsFallen) director.AddPendingCorruption(HunterRules.BloodMistCorruption);
         Vector3 direction = CameraRelative(new Vector3(Input.GetAxisRaw("Horizontal"), 0f, Input.GetAxisRaw("Vertical")));
         if (direction.sqrMagnitude < 0.01f) direction = (boss.transform.position - transform.position).normalized;
         direction.y = 0f;
         direction.Normalize();
+        director.ShowMessage("BP −" + BloodDashCost + (director.IsFallen ? "" : "  ·  Corruption +" + HunterRules.BloodMistCorruption));
+        StartCoroutine(SmoothDashCoroutine(direction, HunterRules.BloodMistDistance, HunterRules.BloodMistDuration, HunterRules.BloodMistInvuln, HunterRules.BloodMistDamage, true));
+    }
+
+    System.Collections.IEnumerator SmoothDashCoroutine(Vector3 direction, float distance, float duration, float invuln, float baseDamage, bool isBloodMist)
+    {
+        mistDashing = true;
         facing = direction;
-        invulnerableTimer = 0.16f;
-        controller.Move(direction * bloodDashDistance);
+        invulnerableTimer = Mathf.Max(invulnerableTimer, invuln);
+        Vector3 start = transform.position;
+        bool damagedBoss = false;
+        float elapsed = 0f;
+        while (elapsed < duration && health > 0)
+        {
+            float dt = Time.deltaTime;
+            float next = Mathf.Min(duration, elapsed + dt);
+            float step = distance * ((next - elapsed) / duration);
+            controller.Move(direction * step);
+            elapsed = next;
+            if (!damagedBoss && boss != null && boss.CombatActive && boss.IsAlive &&
+                HorizontalDistance(transform.position, boss.transform.position) <= HunterRules.BloodMistHitRadius + 0.55f)
+            {
+                damagedBoss = true;
+                boss.TakeDamage(baseDamage * DamageMultiplier);
+            }
+            yield return null;
+        }
         ThroneRoomDuelBurst.BloodDash(start, transform.position);
-        director.ShowMessage("BP −20  ·  Corruption +8");
-        boss.TryBreakBloodLock(start, transform.position);
+        if (isBloodMist && boss != null) boss.TryBreakBloodLock(start, transform.position);
+        mistDashing = false;
     }
 
     void BloodBurst()
     {
         if (director == null || boss == null || !boss.CombatActive || !boss.IsAlive) return;
-        if(dodgeTimer>0 || (presentationPose!=null&&(presentationPose.IsAttacking||presentationPose.IsReacting)))return;
+        if (dodgeTimer > 0f || mistDashing || burstWindingUp || (presentationPose != null && (presentationPose.IsAttacking || presentationPose.IsReacting))) return;
         if (bloodBurstCooldown > 0f) return;
-        if (blood < 25) { director.ShowMessage("Not enough BP for Blood Burst."); return; }
-        blood -= 25;
-        bloodBurstCooldown = 4.5f;
+        if (blood < HunterRules.BloodBurstCost) { director.ShowMessage("Not enough BP for Blood Burst."); return; }
+        int sequence = ++attackSequence;
+        StartCoroutine(WindupAndReleaseBloodBurst(sequence));
+    }
+
+    System.Collections.IEnumerator WindupAndReleaseBloodBurst(int sequence)
+    {
+        burstWindingUp = true;
+        float started = Time.time;
+        while (Time.time - started < HunterRules.BloodBurstWindup)
+        {
+            if (sequence != attackSequence || health <= 0 || dodgeTimer > 0f)
+            {
+                // R46/R47: Interrupted before Release => zero BP, zero C, zero CD.
+                burstWindingUp = false;
+                yield break;
+            }
+            yield return null;
+        }
+        burstWindingUp = false;
+        if (sequence != attackSequence || health <= 0 || boss == null || !boss.CombatActive || !boss.IsAlive) yield break;
+        if (blood < HunterRules.BloodBurstCost) yield break;
+        blood -= HunterRules.BloodBurstCost;
+        bloodBurstCooldown = HunterRules.BloodBurstCooldown;
         bool empowered = UsesBloodPact;
-        int corruption = empowered ? 15 : 12;
-        director.AddPendingCorruption(corruption);
-        ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f, 0.09f, 0.28f, 1.55f), 6.8f, 0.39f);
+        int corruption = empowered ? HunterRules.BloodBurstPactCorruption : HunterRules.BloodBurstCorruption;
+        if (!director.IsFallen) director.AddPendingCorruption(corruption);
+        ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f, 0.09f, 0.28f, 1.55f), HunterRules.BloodBurstRadius, 0.39f);
         if (empowered)
             ThroneRoomDuelBurst.GroundWave(transform.position, new Color(1f, 0.48f, 0.24f, 1.14f), 4.4f, 0.29f);
-        if (HorizontalDistance(transform.position, boss.transform.position) <= 7f) boss.TakeDamage(empowered ? 42f : 34f);
-        director.ShowMessage((empowered ? "Empowered Blood Burst" : "Blood Burst") + $" · BP −25 · Corruption +{corruption}");
+        if (HorizontalDistance(transform.position, boss.transform.position) <= HunterRules.BloodBurstRadius + 0.5f)
+            boss.TakeDamage((empowered ? HunterRules.BloodBurstPactDamage : HunterRules.BloodBurstDamage) * DamageMultiplier);
+        director.ShowMessage((empowered ? "Empowered Blood Burst" : "Blood Burst") + $" · BP −{HunterRules.BloodBurstCost}" + (director.IsFallen ? "" : $" · Corruption +{corruption}"));
     }
 
     public bool CanParry => swordDrawn && !guardExhausted && stamina > 0f && (presentationPose == null || !presentationPose.InLeap) && CanStartAttack() && Time.time >= nextParry && boss != null && boss.CombatActive && boss.IsAlive;
@@ -574,7 +775,7 @@ public class ThroneRoomPlayer : MonoBehaviour
         Vector3 contact = boss.transform.position + Vector3.up * 1.15f - delta.normalized * 0.38f;
         ThroneRoomPresentation defender = boss.GetComponent<ThroneRoomPresentation>();
         bool silverCounter = counter && director != null && director.StanceChosen && !UsesBloodPact;
-        bool hit = boss.TakeDamage(attackDamage + (silverCounter ? 4f : 0f));
+        bool hit = boss.TakeDamage((attackDamage + (silverCounter ? 4f : 0f)) * DamageMultiplier);
         if (!hit && defender != null) contact = defender.GuardContactPoint;
         ThroneRoomCombatImpact.Spawn(contact,hit);
         if(hit)
@@ -622,6 +823,8 @@ public class ThroneRoomPlayer : MonoBehaviour
     {
         if (IsInvulnerable || health <= 0) return;
         counterEffectsLeft = 0;
+        activeChannel = HealChannel.None;
+        burstWindingUp = false;
         ClearGuard();
         ThroneRoomPresentation presentation=GetComponent<ThroneRoomPresentation>();
         attackSequence++;
@@ -663,9 +866,12 @@ public class ThroneRoomPlayer : MonoBehaviour
         manualVelocity = Vector3.zero;
         attackSequence++;
         comboSequence = -1;
-        attackCooldown = rangedCooldown = 0f;
+        attackCooldown = rangedCooldown = bloodMistCooldown = regenCooldown = holyWaterCooldown = silverDashCooldown = 0f;
+        activeChannel = HealChannel.None;
+        burstWindingUp = false;
+        mistDashing = false;
         health = maxHealth;
-        blood = Mathf.Clamp(20, 0, maxBlood);
+        blood = Mathf.Clamp(Mathf.RoundToInt(maxBlood * HunterRules.RespawnBloodFraction), HunterRules.BloodMistCost, maxBlood);
         dodgeTimer = 0f;
         hitRecoilStarted = -10f;
         dodgeCooldown=0f;

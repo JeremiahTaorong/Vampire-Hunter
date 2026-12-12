@@ -16,7 +16,7 @@ namespace VampireHunter.Crypt
         public const string EntranceId="crypt.04.entrance.v1", GuardianId="crypt.05.guardian.v1";
         public CryptChapter chapter;
         public CryptSequence Current { get; private set; }
-        public bool IsPlayingSequence => Current != CryptSequence.None || (Presenter && Presenter.IsPlaying);
+        public bool IsPlayingSequence => guardianTitlePlaying || Current != CryptSequence.None || (Presenter && Presenter.IsPlaying);
         public bool GuardianSeen {get{EnsureWatchedState();return guardianSeen;}}
         public float Seconds => Presenter ? Presenter.Progress*Duration : 0;
         public float Duration => Current==CryptSequence.Entrance?EntranceSeconds:Current==CryptSequence.Infection?InfectionSeconds:GuardianSeconds;
@@ -49,7 +49,7 @@ namespace VampireHunter.Crypt
         bool audioPaused;
         CryptSoundscape soundscape;
         CryptInfectionPerformance performance;
-        bool watchedLoaded,entranceSeen,guardianSeen;
+        bool watchedLoaded,entranceSeen,guardianSeen,guardianTitlePlaying;
         string watchedDirectory;
         GUIStyle titleStyle,smallStyle;
 
@@ -100,8 +100,17 @@ namespace VampireHunter.Crypt
         }
         public bool PlayGuardian(bool replay=false)
         {
-            if(!chapter || !chapter.progress.echoAttuned || chapter.progress.InCombat || chapter.progress.cleared)return false;
-            return Begin(CryptSequence.Guardian,GuardianId,GuardianSeconds,null,null,null,replay);
+            if(!chapter || !chapter.progress.echoAttuned || chapter.progress.InCombat || chapter.progress.cleared
+                || guardianTitlePlaying || CinematicChapterReveal.IsPlaying || DemoPresentation.Active
+                || !Presenter || Time.timeScale<=0 || (!replay && HasSeen(CryptSequence.Guardian)))return false;
+            guardianTitlePlaying=true;
+            CinematicChapterReveal.Begin(chapter.gameObject, "血祭大厅", "第四章", () =>
+            {
+                guardianTitlePlaying=false;
+                if(this && chapter && !chapter.progress.InCombat && !chapter.progress.cleared)
+                    Begin(CryptSequence.Guardian,GuardianId,GuardianSeconds,null,null,null,replay);
+            });
+            return true;
         }
         public bool PlayInfection(Action<float> state,Action completed,Action canceled)
         {
@@ -305,12 +314,12 @@ namespace VampireHunter.Crypt
             var matrix=GUI.matrix;var color=GUI.color;GUI.matrix=Matrix4x4.Scale(new Vector3(Screen.width/1440f,Screen.height/900f,1));
             if(titleStyle==null){titleStyle=new GUIStyle(GUI.skin.label){font=CryptText.ChineseFont,fontSize=30,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};smallStyle=new GUIStyle(GUI.skin.label){font=CryptText.ChineseFont,fontSize=18,alignment=TextAnchor.MiddleCenter};}
             float seconds=Seconds;
-            if(Current!=CryptSequence.Infection)
+            if(Current==CryptSequence.Entrance)
             {
                 float alpha=Mathf.Min(Mathf.InverseLerp(0,.5f,seconds),1-Mathf.InverseLerp(2.5f,3.5f,seconds));
                 GUI.color=new Color(.82f,.68f,.4f,alpha);GUI.Label(new Rect(300,15,840,44),CryptText.T(Current==CryptSequence.Entrance?"04 / BENEATH THE SEAL":"05 / THE LAST RITUAL"),titleStyle);
             }
-            else
+            else if(Current==CryptSequence.Infection)
             {
                 float red=seconds<3?0:seconds<7?Mathf.Sin((seconds-3)/4*Mathf.PI)*.14f:0;
                 GUI.color=new Color(.2f,.005f,.015f,red);GUI.DrawTexture(new Rect(0,65,1440,705),Texture2D.whiteTexture);

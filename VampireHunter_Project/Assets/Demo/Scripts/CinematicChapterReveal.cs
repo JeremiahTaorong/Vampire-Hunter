@@ -27,6 +27,8 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     Vector3 cameraBasePosition,cameraStartPosition;
     Quaternion cameraBaseRotation,cameraStartRotation;
     bool cameraOverridden,followCameraWasEnabled;
+    Behaviour externalCameraRig;
+    bool externalCameraWasEnabled, directHunterWalk;
     const float CameraStartDistance=3.15f,CameraStartHeight=1.75f,CameraStartSide=.8f,CameraArcLift=.7f;
     public bool CameraOverridden => cameraOverridden;
     public bool CameraStartApplied {get;private set;}
@@ -36,10 +38,13 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     RenderTexture capture,blurred;
     Material blur;
     AudioSource audioSource;
+    VampireHunter.Crypt.CryptChapter cryptChapter;
+    bool sessionSuspended;
     float elapsed,lastCapture=-100;
     int lastWidth,lastHeight;
     bool finished, captureRegistered, capturedFrame;
     bool isPrologue = true;
+    bool useExistingShot;
     string title = "THE VANISHING", subtitle = "PROLOGUE";
     Action onFinished;
     CourtyardChapter courtyard;
@@ -80,6 +85,19 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         }
         Active = reveal;
     }
+
+    // Chapters with their own entrance camera can use the same title and live blur.
+    internal static CinematicChapterReveal BeginOverScene(GameObject owner, string title, string subtitle)
+    {
+        var reveal = owner.AddComponent<CinematicChapterReveal>();
+        reveal.isPrologue = false;
+        reveal.useExistingShot = true;
+        reveal.title = title;
+        reveal.subtitle = subtitle;
+        Active = reveal;
+        return reveal;
+    }
+
     public static float EvaluateTitleAlpha(float seconds)
     {
         if(seconds<.6f||seconds>=Duration)return 0;
@@ -106,19 +124,28 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             yield break;
         }
         Active = this;
-        var movement=GetComponent<DemoMovement>();if(movement){movement.TakeManualControl();sceneCamera=movement.viewCamera;}
+        cryptChapter = GetComponent<VampireHunter.Crypt.CryptChapter>();
+        var movement = useExistingShot ? null : GetComponent<DemoMovement>();
+        if (movement)
+        {
+            movement.TakeManualControl();
+            sceneCamera = movement.viewCamera;
+        }
         if(!sceneCamera)sceneCamera=Camera.main;
-        PrepareWalk(movement);
+        if (!useExistingShot) PrepareWalk(movement);
         if (CourtyardText.Chinese)
         {
-            if (isPrologue) { title = "边境失踪案"; subtitle = "序章"; }
-            else if (courtyard) { title = "荒废庭院"; subtitle = "第一章"; }
-            else if (title != "地下墓穴") { title = "藏书大厅"; subtitle = "第二章"; }
+            if (!useExistingShot)
+            {
+                if (isPrologue) { title = "边境失踪案"; subtitle = "序章"; }
+                else if (courtyard) { title = "荒废庭院"; subtitle = "第一章"; }
+                else if (title == "THE LIBRARY") { title = "藏书大厅"; subtitle = "第二章"; }
+            }
             font = CourtyardText.ChineseFont;
         }
         else font=Resources.Load<Font>("ChapterReveal/BebasNeue-Regular");
         if(!font){Debug.LogError("Chapter reveal requires bundled Bebas Neue font.");Finish();yield break;}
-        SetupCinematicCamera();
+        if (!useExistingShot) SetupCinematicCamera();
         root=new GameObject("Cinematic Chapter Reveal",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=30000;
         var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=.5f;
         blurImage=Image("Live scene blur",root.transform);Full(blurImage.rectTransform);blurImage.raycastTarget=true;
@@ -187,9 +214,23 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     {
         if (DemoChapterLauncher.IsOpen) return;
         if(finished||!root)return;
+        // The crypt requires an explicit resume after focus returns. Keep the title,
+        // walk and completion callback frozen until that session pause is released.
+        bool suspended = cryptChapter && (cryptChapter.SessionBlocked || Time.timeScale <= 0f);
+        if (sessionSuspended != suspended)
+        {
+            sessionSuspended = suspended;
+            canvas.enabled = !suspended;
+            if (audioSource)
+            {
+                if (suspended) audioSource.Pause();
+                else audioSource.UnPause();
+            }
+        }
+        if (suspended) return;
         // Keep fades and the walk legible if the first rendered frames hitch during scene loading.
         elapsed += Mathf.Min(Time.unscaledDeltaTime, .12f);
-        if (!isPrologue && Input.GetKeyDown(KeyCode.Escape)) { Finish(); return; }
+        if (!isPrologue && !DemoGameplayGate.InputBlocked && Input.GetKeyDown(KeyCode.Escape)) { Finish(); return; }
         if (elapsed >= Duration)
         {
             if (!titleEnded)
@@ -214,10 +255,11 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     void PrepareWalk(DemoMovement movement)
     {
         var cryptDriver = GetComponent<VampireHunter.Crypt.CryptCombatDriver>();
-        hunter = cryptDriver ? cryptDriver.Fighter : (movement && movement.Combat ? movement.Combat.Hunter : null);
+        hunter = cryptDriver ? cryptDriver.Fighter : (movement && movement.Combat ? movement.Combat.Hunter : GetComponent<VampireCombatTest.CombatFighter>());
         agent = GetComponent<NavMeshAgent>();
         if (!hunter) return;
-        if (cryptDriver)
+        directHunterWalk = cryptDriver != null || (movement == null && hunter != null);
+        if (directHunterWalk)
         {
             walkDirection = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
             if (walkDirection.sqrMagnitude < .01f) walkDirection = Vector3.forward;
@@ -254,8 +296,7 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     void WalkOn(float elapsed)
     {
         if (!hunter) return;
-        var cryptDriver = GetComponent<VampireHunter.Crypt.CryptCombatDriver>();
-        if (cryptDriver)
+        if (directHunterWalk)
         {
             if (elapsed < WalkStart || elapsed >= walkEnd)
             {
@@ -302,7 +343,7 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     // Capture the camera's normal URP output without submitting a second render.
     void CaptureBlur(RenderTargetIdentifier source, CommandBuffer commands)
     {
-        if (finished || titleEnded || !capture || !blurred || Time.unscaledTime - lastCapture < .066f) return;
+        if (finished || titleEnded || sessionSuspended || !capture || !blurred || Time.unscaledTime - lastCapture < .066f) return;
         lastCapture = Time.unscaledTime;
         commands.Blit(source, capture);
         if (blur) commands.Blit(capture, blurred, blur);
@@ -322,16 +363,26 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         originalFov = sceneCamera.fieldOfView;
         followCamera=sceneCamera.GetComponent<DemoCamera>();
         if(followCamera)followCameraWasEnabled=followCamera.enabled;
+        if(!followCamera || !followCameraWasEnabled)
+        {
+            externalCameraRig = sceneCamera.GetComponent("Room06Camera") as Behaviour;
+            if (externalCameraRig) externalCameraWasEnabled = externalCameraRig.enabled;
+        }
         Transform target=followCamera&&followCamera.target?followCamera.target:transform;
-        Vector3 offset=followCamera?followCamera.offset:sceneCamera.transform.position-target.position;
+        Vector3 offset=followCamera&&followCameraWasEnabled?followCamera.offset:sceneCamera.transform.position-target.position;
         cameraBasePosition=target.position+offset;
         Vector3 toTarget=target.position-cameraBasePosition;
         cameraBaseRotation=toTarget.sqrMagnitude>.001f?Quaternion.LookRotation(toTarget,Vector3.up):sceneCamera.transform.rotation;
-        if(followCamera && followCamera.orbit)
+        if(followCamera && followCameraWasEnabled && followCamera.orbit)
             followCamera.GetOrbitPose(out cameraBasePosition, out cameraBaseRotation);
         Vector3 forward=walkDirection.sqrMagnitude > .01f ? walkDirection : Vector3.ProjectOnPlane(transform.forward,Vector3.up);
         if(forward.sqrMagnitude<.001f)forward=Vector3.forward;
         forward.Normalize();
+        if (externalCameraRig)
+        {
+            cameraBasePosition = transform.position - forward * 4.4f + Vector3.up * 2.15f;
+            cameraBaseRotation = Quaternion.LookRotation((transform.position + Vector3.up * 1.3f) - cameraBasePosition, Vector3.up);
+        }
         Vector3 side=Vector3.Cross(Vector3.up,forward);
         Vector3 probe=transform.position+Vector3.up*1.15f-forward*.55f;
         Vector3 start=transform.position+Vector3.up*CameraStartHeight-forward*CameraStartDistance+side*CameraStartSide;
@@ -343,12 +394,24 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         cameraStartPosition=start;cameraStartRotation=Quaternion.LookRotation(look-start,Vector3.up);
         cameraOverridden=true;CameraStartApplied=true;
         if(followCamera)followCamera.enabled=false;
+        if(externalCameraRig)externalCameraRig.enabled=false;
         sceneCamera.transform.SetPositionAndRotation(cameraStartPosition,cameraStartRotation);
     }
     void UpdateGameplayCameraPose()
     {
-        if (!followCamera || !followCamera.target) return;
-        if (followCamera.orbit) followCamera.GetOrbitPose(out cameraBasePosition, out cameraBaseRotation);
+        if (followCamera && followCameraWasEnabled && followCamera.target)
+        {
+            if (followCamera.orbit) followCamera.GetOrbitPose(out cameraBasePosition, out cameraBaseRotation);
+            return;
+        }
+        if (externalCameraRig)
+        {
+            Vector3 forward = walkDirection.sqrMagnitude > .01f ? walkDirection : Vector3.ProjectOnPlane(transform.forward, Vector3.up);
+            if (forward.sqrMagnitude < .001f) forward = Vector3.forward;
+            forward.Normalize();
+            cameraBasePosition = transform.position - forward * 4.4f + Vector3.up * 2.15f;
+            cameraBaseRotation = Quaternion.LookRotation((transform.position + Vector3.up * 1.3f) - cameraBasePosition, Vector3.up);
+        }
     }
     void ApplyCamera(float elapsed)
     {
@@ -365,6 +428,7 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             sceneCamera.transform.SetPositionAndRotation(cameraBasePosition,cameraBaseRotation);
         }
         if(followCamera)followCamera.enabled=followCameraWasEnabled;
+        if(externalCameraRig)externalCameraRig.enabled=externalCameraWasEnabled;
     }
     void Finish()
     {
@@ -385,5 +449,16 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         if (!isPrologue) Destroy(this);
     }
     void ReleaseTextures(){if(capture){capture.Release();Destroy(capture);}if(blurred){blurred.Release();Destroy(blurred);}capture=null;blurred=null;}
-    void OnDestroy(){StopCapture();courtyardCinematic?.Dispose();StopWalk();RestoreCamera();if(Active==this)Active=null;if(root)Destroy(root);ReleaseTextures();if(blur)Destroy(blur);}
+    void OnDestroy()
+    {
+        StopCapture();
+        courtyardCinematic?.Dispose();
+        StopWalk();
+        RestoreCamera();
+        if (Active == this) Active = null;
+        if (root) Destroy(root);
+        if (audioSource) Destroy(audioSource);
+        ReleaseTextures();
+        if (blur) Destroy(blur);
+    }
 }

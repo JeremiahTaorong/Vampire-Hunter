@@ -25,6 +25,7 @@ namespace VampireCombatTest
         {
             if (Paused || !hero || !view) return;
             ValidateLock(deltaTime);
+            if (ChapterCamera && ChapterCamera.enabled) return;
             Transform focus = !hero.SteeringAttack && Available(locked) ? locked.transform : null;
             cameraRig.Tick(view, hero.transform, focus, yaw, pitch, distance, deltaTime);
         }
@@ -41,8 +42,8 @@ namespace VampireCombatTest
         int lastWheelDirection;
         readonly CombatCameraRig cameraRig=new CombatCameraRig();
         public CombatCameraRig CameraRig => cameraRig;
-        public float CameraYaw => InChapter ? ChapterCamera.ConnectionView.x : cameraRig.Initialized ? cameraRig.ViewYaw : yaw;
-        public Vector3 ComboAimDirection => Quaternion.Euler(0,InChapter ? CameraYaw : yaw,0)*Vector3.forward;
+        public float CameraYaw => (InChapter || ChapterCamera) ? ChapterCamera.ConnectionView.x : cameraRig.Initialized ? cameraRig.ViewYaw : yaw;
+        public Vector3 ComboAimDirection => Quaternion.Euler(0,(InChapter || ChapterCamera) ? CameraYaw : yaw,0)*Vector3.forward;
         public Vector3 BeginComboAim()
         {
             yaw=CameraYaw; // Begin at the visible heading; never restore a stale pre-lock yaw.
@@ -153,8 +154,8 @@ namespace VampireCombatTest
         {
             if(Paused || Time.unscaledTime<lookResumeAt)return;
             delta.x=Mathf.Clamp(delta.x,-12,12);delta.y=Mathf.Clamp(delta.y,-12,12);
-            if((!locked || hero.SteeringAttack) && Mathf.Abs(delta.x)>.006f)yaw+=delta.x*1.7f;
-            if(Mathf.Abs(delta.y)>.006f)pitch=Mathf.Clamp(pitch-delta.y*1.2f,12,55);
+            if((!locked || hero.SteeringAttack) && Mathf.Abs(delta.x)>.001f)yaw+=delta.x*HunterRules.MouseYawSensitivity;
+            if(Mathf.Abs(delta.y)>.001f)pitch=Mathf.Clamp(pitch-delta.y*HunterRules.MousePitchSensitivity,12,55);
         }
         public bool ToggleTargetLock()
         {
