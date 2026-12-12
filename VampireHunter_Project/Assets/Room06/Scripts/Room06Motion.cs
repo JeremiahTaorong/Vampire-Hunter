@@ -69,7 +69,7 @@ public sealed partial class Room06Motion : MonoBehaviour
     {
         if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
         if (cameraTransform != null) duelCamera = cameraTransform.GetComponent<Room06Camera>();
-        if (duelCamera) duelCamera.enabled = false;
+        if (duelCamera && !DemoView) duelCamera.enabled = false;
     }
 
     void Update()

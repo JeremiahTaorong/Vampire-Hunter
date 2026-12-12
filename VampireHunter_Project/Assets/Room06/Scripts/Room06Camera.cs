@@ -3,7 +3,7 @@ using UnityEngine;
 // Follow, orbit, composition, clearance and impact spring adapted from
 // finale/throne-room-20261206 / ThroneRoomPrototype/Assets/Scripts/ThroneRoomCamera.cs.
 // The chapter supplies its own actors and dialogue; its map is not constrained to that prototype's square room.
-[RequireComponent(typeof(Camera))]
+[DefaultExecutionOrder(100), RequireComponent(typeof(Camera))]
 public sealed class Room06Camera : MonoBehaviour
 {
     public Transform target;
@@ -30,6 +30,9 @@ public sealed class Room06Camera : MonoBehaviour
     public Vector3 CinematicFocus => cinematicFocus;
 
     Camera view;
+    DemoCamera sharedOrbit;
+    float sharedOrbitFov;
+    bool awaitingFirstCapture;
     bool lockEnabled=true,wasDuel,initialized,hasFocus=true;
     float orbitYaw,movementYawOffset,lockAimYaw,stableFov,fovKick,parryFraming;
     float inputResumeAt,deflectionCloseUntil=float.NegativeInfinity;
@@ -56,10 +59,26 @@ public sealed class Room06Camera : MonoBehaviour
     void Start()
     {
         view=GetComponent<Camera>();
+        if(sharedOrbit)return;
         // The reference uses a free pointer and drag gestures, not a captured FPS cursor.
         Cursor.lockState=CursorLockMode.None;
         Cursor.visible=true;
         if(target)SnapToTarget();
+    }
+
+    internal void BindSharedOrbit(DemoCamera orbit, Room06Chapter owner)
+    {
+        target=orbit.target;
+        chapter=owner;
+        view=GetComponent<Camera>();
+        sharedOrbit=orbit;
+        sharedOrbitFov=view.fieldOfView;
+        awaitingFirstCapture=true;
+        // The shared rig owns the ordinary pose and mouse input. The chapel owns
+        // only its authored cinematic pose while a shot or its return is active.
+        orbit.ExternalPoseOwned=() => isActiveAndEnabled && cinematicActive;
+        SnapToTarget();
+        enabled=true;
     }
 
     public void SnapToTarget()
@@ -69,6 +88,14 @@ public sealed class Room06Camera : MonoBehaviour
         followedPosition=target.position;
         kick=kickVelocity=Vector3.zero;
         fovKick=parryFraming=lockAimYaw=0;
+        if(sharedOrbit)
+        {
+            sharedOrbit.GetOrbitPose(out stablePosition,out stableRotation);
+            transform.SetPositionAndRotation(stablePosition,stableRotation);
+            view.fieldOfView=sharedOrbitFov;
+            initialized=true;
+            return;
+        }
         DesiredView(out var position,out var focus,out var fov);
         stablePosition=position;
         stableRotation=Quaternion.LookRotation(focus-position);
@@ -145,11 +172,22 @@ public sealed class Room06Camera : MonoBehaviour
         {
             returnElapsed+=dt;
             float t=Mathf.SmoothStep(0,1,Mathf.Clamp01(returnElapsed/returnDuration));
-            DesiredView(out var normalPosition,out var normalFocus,out var normalFov);
-            var rotation=Quaternion.LookRotation(normalFocus-normalPosition);
+            Vector3 normalPosition;
+            Quaternion rotation;
+            float normalFov;
+            if(sharedOrbit)
+            {
+                sharedOrbit.GetOrbitPose(out normalPosition,out rotation);
+                normalFov=sharedOrbitFov;
+            }
+            else
+            {
+                DesiredView(out normalPosition,out var normalFocus,out normalFov);
+                rotation=Quaternion.LookRotation(normalFocus-normalPosition);
+            }
             Vector3 position=Vector3.Lerp(returnPosition,normalPosition,t);
             position=AvoidGeometry(PlayerAnchor,position);
-            if(NeedsFollowClearance(position))position=normalPosition;
+            if(!sharedOrbit && NeedsFollowClearance(position))position=normalPosition;
             transform.SetPositionAndRotation(position,Quaternion.Slerp(returnRotation,rotation,t));
             view.fieldOfView=Mathf.Lerp(returnFov,normalFov,t);
             cinematicFocus=Vector3.Lerp(cinematicFocus,PlayerAnchor,t);
@@ -361,7 +399,13 @@ public sealed class Room06Camera : MonoBehaviour
     void LateUpdate()
     {
         if(!target)return;
-        if(TickCinematic(Mathf.Min(Time.unscaledDeltaTime,.1f)))return;
+        float dt=Mathf.Min(Time.unscaledDeltaTime,.1f);
+        if(TickCinematic(dt))return;
+        if(sharedOrbit)
+        {
+            if(sharedOrbit.isActiveAndEnabled)UpdateSharedOrbit(dt);
+            return;
+        }
         if(!initialized || Vector3.Distance(followedPosition,target.position)>12)SnapToTarget();
         bool duel=IsDuel;
         if(duel && !wasDuel)lockEnabled=true;
@@ -384,7 +428,6 @@ public sealed class Room06Camera : MonoBehaviour
             }
             AdjustZoom(Input.GetAxis("Mouse ScrollWheel"));
         }
-        float dt=Mathf.Min(Time.unscaledDeltaTime,.1f);
         DesiredView(out var desired,out var focus,out var baseFov);
         bool parryBeat=duel && Time.unscaledTime<deflectionCloseUntil;
         parryFraming=Mathf.MoveTowards(parryFraming,parryBeat ? 1 : 0,dt*(parryBeat ? 9 : 5.4f));
@@ -410,16 +453,7 @@ public sealed class Room06Camera : MonoBehaviour
         UpdateLockAim(stablePosition,focus,dt);
         Quaternion rotation=Quaternion.AngleAxis(lockAimYaw,Vector3.up)*Quaternion.LookRotation(focus-stablePosition);
         stableRotation=Quaternion.Slerp(stableRotation,rotation,1-Mathf.Exp(-10*dt));
-        float remaining=dt;
-        while(remaining>0)
-        {
-            float sub=Mathf.Min(remaining,.008f);
-            kickVelocity+=(-kick*240-kickVelocity*25)*sub;
-            kick+=kickVelocity*sub;remaining-=sub;
-        }
-        kick=Vector3.ClampMagnitude(kick,.25f);
-        fovKick*=Mathf.Exp(-11*dt);
-        LastImpactOffset=kick;
+        UpdateImpact(dt);
         stableFov=Mathf.Lerp(stableFov,baseFov,blend);
         Vector3 renderedPosition=stablePosition+stableRotation*kick;
         Quaternion renderedRotation=stableRotation*Quaternion.Euler(kick.y*4,0,-kick.x*5);
@@ -431,6 +465,39 @@ public sealed class Room06Camera : MonoBehaviour
         transform.SetPositionAndRotation(clearPosition,renderedRotation);
         view.fieldOfView=Mathf.Clamp(renderedFov,52-12*parryFraming,75);
         if(chapter && chapter.World)chapter.World.UpdateCameraCutaway(transform.position,target.position);
+    }
+
+    void UpdateSharedOrbit(float dt)
+    {
+        if(awaitingFirstCapture && Application.isFocused && InputAvailable && !sharedOrbit.OrbitInputBlocked)
+        {
+            awaitingFirstCapture=false;
+            // Let a player's Tab press win if they choose a free cursor immediately.
+            if(!Input.GetKeyDown(KeyCode.Tab))sharedOrbit.CaptureMouse();
+        }
+        UpdateImpact(dt);
+        if(kick.sqrMagnitude>.000001f)
+        {
+            Quaternion rotation=transform.rotation;
+            Vector3 position=AvoidGeometry(PlayerAnchor,transform.position+rotation*kick);
+            transform.SetPositionAndRotation(position,rotation*Quaternion.Euler(kick.y*4,0,-kick.x*5));
+        }
+        view.fieldOfView=sharedOrbitFov+fovKick;
+        if(chapter && chapter.World)chapter.World.UpdateCameraCutaway(transform.position,target.position);
+    }
+
+    void UpdateImpact(float dt)
+    {
+        float remaining=dt;
+        while(remaining>0)
+        {
+            float sub=Mathf.Min(remaining,.008f);
+            kickVelocity+=(-kick*240-kickVelocity*25)*sub;
+            kick+=kickVelocity*sub;remaining-=sub;
+        }
+        kick=Vector3.ClampMagnitude(kick,.25f);
+        fovKick*=Mathf.Exp(-11*dt);
+        LastImpactOffset=kick;
     }
 
     void ComposeBloodLockBreak(Vector3 followFocus,ref Vector3 position,ref Quaternion rotation,ref float fov)
@@ -455,8 +522,11 @@ public sealed class Room06Camera : MonoBehaviour
     void OnDisable()
     {
         if(cinematicActive)FinishCinematic();
-        Cursor.lockState=CursorLockMode.None;
-        Cursor.visible=true;
+        if(!sharedOrbit)
+        {
+            Cursor.lockState=CursorLockMode.None;
+            Cursor.visible=true;
+        }
         if(chapter && chapter.World && target)
             chapter.World.UpdateCameraCutaway(target.position+Vector3.up*1.15f,target.position);
     }

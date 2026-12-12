@@ -23,6 +23,7 @@ public partial class DemoCamera : MonoBehaviour
     Vector2 lastPointer;
     internal VampireCombatTest.CombatArena ChapterCombat;
     public System.Func<bool> ExternalInputBlocked, ExternalPointerBlocked;
+    internal System.Func<bool> ExternalPoseOwned;
     float lockYawVelocity, captureGraceUntil;
 
     public bool MouseLookActive => captured && (Application.isEditor || Cursor.lockState == CursorLockMode.Locked);
@@ -86,6 +87,7 @@ public partial class DemoCamera : MonoBehaviour
 
         if (!initialized) ResetOrbit();
         UpdateMouseLook();
+        if (ExternalPoseOwned?.Invoke() == true) return;
         var locked = ChapterCombat ? ChapterCombat.Locked : null;
         if (locked && !ChapterCombat.hero.SteeringAttack && !OrbitInputBlocked && !DemoPauseMenu.IsOpen)
         {

@@ -103,9 +103,8 @@ public sealed class Room06Chapter : MonoBehaviour
         Combat.Bind(Hunter, Story, World, thrallVisual, beastPrefab);
         Combat.Motion.BindLeap(leapAttack);
         cameraRig = View.GetComponent<Room06Camera>();
-        if (cameraRig) { cameraRig.target = Hunter; cameraRig.chapter = this; }
-        var legacyCamera = View.GetComponent<DemoCamera>();
-        if (legacyCamera) legacyCamera.enabled = false;
+        if (cameraRig && Combat.Motion.DemoView)
+            cameraRig.BindSharedOrbit(Combat.Motion.DemoView, this);
         Cinematics = gameObject.AddComponent<Room06CinematicDirector>();
         Cinematics.Bind(this);
         Combat.InteractClick = ClickWorld;
