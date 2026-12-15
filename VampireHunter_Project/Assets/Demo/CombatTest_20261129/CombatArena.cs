@@ -246,6 +246,7 @@ namespace VampireCombatTest
         }
         public void Feedback(Vector3 position,bool parry)
         {
+            if (parry && InChapter && FeedbackAudio==null)CombatPresence.Guard(position);
             FeedbackAudio?.Invoke(position, parry);
             feedbackPosition=position;feedbackUntil=Time.time+.18f;parryFeedback=parry;
             if(sound) sound.PlayOneShot(parry?guardTone:hitTone);

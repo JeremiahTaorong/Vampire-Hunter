@@ -20,8 +20,8 @@ public static class GothicRelicModels
         var silverMat = tracker.Mat("CureSilver", new Color(0.80f, 0.84f, 0.89f), 0.88f, 0.72f);
         var goldMat = tracker.Mat("CureGold", new Color(0.84f, 0.68f, 0.34f), 0.85f, 0.68f);
         var waxMat = tracker.Mat("CureWax", new Color(0.42f, 0.08f, 0.10f), 0.08f, 0.38f);
-        var crystalMat = tracker.Mat("CureCrystal", new Color(0.58f, 0.92f, 0.98f), 0.12f, 0.94f, new Color(0.18f, 0.68f, 0.82f) * 0.75f);
-        var serumMat = tracker.Mat("CureSerum", new Color(0.32f, 0.96f, 0.92f), 0.05f, 0.96f, new Color(0.20f, 0.92f, 0.96f) * 2.1f);
+        var crystalMat = tracker.Mat("CureCrystal", new Color(0.16f, 0.51f, 0.59f), 0.21f, 0.89f, new Color(0.04f, 0.38f, 0.48f) * 0.65f);
+        var serumMat = tracker.Mat("CureSerum", new Color(0.32f, 0.96f, 0.92f), 0.05f, 0.96f, new Color(0.10f, 0.69f, 0.78f) * 1.12f);
 
         float vialBaseY = 0f;
         if (includePedestal)
@@ -103,8 +103,10 @@ public static class GothicRelicModels
         var light = lightObj.AddComponent<Light>();
         light.type = LightType.Point;
         light.color = new Color(0.32f, 0.88f, 0.96f);
-        light.intensity = includePedestal ? 1.85f : 1.15f;
-        light.range = includePedestal ? 4.6f : 2.8f;
+        // The final close-up uses three miniature relics just above the palm.
+        // Scale their flux with area and keep full-size bottles below bloom clipping.
+        light.intensity = (includePedestal ? 0.32f : scale > 0.7f ? 0.29f : 1.15f) * Mathf.Clamp01(scale * scale);
+        light.range = includePedestal ? 2.2f : 2.8f;
         light.shadows = LightShadows.None;
 
         if (includePedestal)
@@ -214,8 +216,8 @@ public static class GothicRelicModels
         var light = lightObj.AddComponent<Light>();
         light.type = LightType.Point;
         light.color = new Color(1.0f, 0.88f, 0.68f);
-        light.intensity = 1.05f;
-        light.range = 3.4f;
+        light.intensity = .38f;
+        light.range = 2.2f;
         light.shadows = LightShadows.None;
 
         AddMotes(casket, new Color(0.98f, 0.88f, 0.68f, 0.58f), 0.16f, tracker);
@@ -243,11 +245,12 @@ public static class GothicRelicModels
         fx.transform.SetParent(parent, false);
         fx.transform.localPosition = new Vector3(0f, 0.18f, 0f);
         var ps = fx.AddComponent<ParticleSystem>();
+        ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
         var main = ps.main;
         main.loop = true;
         main.startLifetime = new ParticleSystem.MinMaxCurve(1.4f, 2.4f);
         main.startSpeed = new ParticleSystem.MinMaxCurve(0.12f, 0.28f);
-        main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.038f);
+        main.startSize = new ParticleSystem.MinMaxCurve(0.025f, 0.052f);
         main.startColor = color;
         main.simulationSpace = ParticleSystemSimulationSpace.Local;
         main.maxParticles = 24;
@@ -258,15 +261,23 @@ public static class GothicRelicModels
         shape.radius = radius;
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
+        // Unity requires all velocity axes to use the same curve mode.
+        vel.x = vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.y = new ParticleSystem.MinMaxCurve(0.15f, 0.30f);
         var renderer = ps.GetComponent<ParticleSystemRenderer>();
-        var shader = Shader.Find("Universal Render Pipeline/Particles/Unlit") ?? Shader.Find("Particles/Standard Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
-        if (shader)
-        {
-            var mat = new Material(shader) { color = color };
-            tracker.Track(mat);
-            renderer.sharedMaterial = mat;
-        }
+        var shader = Resources.Load<Shader>("CombatVoices/Ember");
+        if (!shader) { renderer.enabled = false; return; }
+        var mat = new Material(shader);
+        mat.SetFloat("_Shape", 0f);
+        tracker.Track(mat);
+        renderer.sharedMaterial = mat;
+        var fade = ps.colorOverLifetime;
+        fade.enabled = true;
+        var gradient = new Gradient();
+        gradient.SetKeys(new[] { new GradientColorKey(Color.white, 0), new GradientColorKey(Color.white, 1) },
+            new[] { new GradientAlphaKey(0, 0), new GradientAlphaKey(.84f, .18f), new GradientAlphaKey(0, 1) });
+        fade.color = gradient;
+        ps.Play();
     }
 
     // ---- Procedural Mesh Generators ----

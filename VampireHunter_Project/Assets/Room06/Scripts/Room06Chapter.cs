@@ -65,9 +65,9 @@ public sealed class Room06Chapter : MonoBehaviour
         Story = GetComponent<Room06Story>();
         Combat = GetComponent<Room06Combat>();
         View = Camera.main;
-        var position = Story.CheckpointPosition;
-        if (DemoChapterRun.EnteringChapelFromFinale && Story.State.sealBroken)
-            position = Room06World.MainExit + Vector3.back * 1.5f;
+        var position = ChapterPassage.FromRitual ? Room06World.Spawn : Story.CheckpointPosition;
+        bool fromThrone = DemoChapterRun.EnteringChapelFromFinale && Story.State.sealBroken;
+        if (fromThrone) position = Room06World.MainExit + Vector3.back * 2.45f;
         if (entryDoor != null)
         {
             var door = entryDoor;
@@ -83,12 +83,14 @@ public sealed class Room06Chapter : MonoBehaviour
                 state.committedC = state.permanentFallen ? Room06Story.CorruptionMax : Mathf.Clamp(state.committedC, 0, Room06Story.CorruptionMax);
                 Story.AddCorruption(0);
             }
+            fromThrone = door == "throne" && Story.State.sealBroken;
             position = door == "bell" ? Room06World.BellExit + Vector3.right * 1.3f :
-                door == "throne" && Story.State.sealBroken ? Room06World.MainExit + Vector3.back * 1.5f : Room06World.Spawn;
+                fromThrone ? Room06World.MainExit + Vector3.back * 2.45f : Room06World.Spawn;
         }
         if (NavMesh.SamplePosition(position, out var surface, 2f, NavMesh.AllAreas)) position = surface.position;
         var formalHunter = Resources.Load<GameObject>("FormalCombat/Hunter");
-        Hunter = Instantiate(formalHunter ? formalHunter : hunterPrefab, position, Quaternion.identity).transform;
+        var facing = fromThrone ? Quaternion.Euler(0,180,0) : Quaternion.identity;
+        Hunter = Instantiate(formalHunter ? formalHunter : hunterPrefab, position, facing).transform;
         Hunter.name = "Hunter";
         DemoChapterRun.EnteringChapelFromFinale = false;
         // The upstream prefab also contains the prototype camera. This scene owns its view and listener.
@@ -105,6 +107,14 @@ public sealed class Room06Chapter : MonoBehaviour
         cameraRig = View.GetComponent<Room06Camera>();
         if (cameraRig && Combat.Motion.DemoView)
             cameraRig.BindSharedOrbit(Combat.Motion.DemoView, this);
+        if (Combat.Motion.DemoView)
+        {
+            var threshold = new GameObject("Throne doorway camera boundary").transform;
+            threshold.SetParent(World.transform,false);
+            threshold.SetPositionAndRotation(Room06World.MainExit,Quaternion.identity);
+            Combat.Motion.DemoView.SetPassagePlane(threshold,3.6f);
+            if(fromThrone)Combat.Motion.DemoView.RestoreConnectionView(180,Combat.Motion.DemoView.startPitch,false);
+        }
         Cinematics = gameObject.AddComponent<Room06CinematicDirector>();
         Cinematics.Bind(this);
         Combat.InteractClick = ClickWorld;
@@ -144,6 +154,8 @@ public sealed class Room06Chapter : MonoBehaviour
             BlockGameplay();
             return;
         }
+        if (SkillLoadoutOverlay.BlocksInput) { BlockGameplay(); return; }
+        if (Paused && Input.GetKeyDown(KeyCode.Q)) { Quit(); return; }
         if (Input.GetKeyDown(KeyCode.H)) ControlsOpen = !ControlsOpen;
         if (Overlay)
         {
@@ -228,6 +240,8 @@ public sealed class Room06Chapter : MonoBehaviour
         World.SetUsed("cacheSouth", s.cacheSouthTaken);
         World.SetUsed("cureFragment", UnifiedGameState.LoadCurrent().fragmentChapel);
         World.SetUsed("purificationRelic", UnifiedGameState.LoadCurrent().HasClaimed("room06.purification_relic"));
+        if (!AvailableSite(Nearby)) Nearby = -1;
+        if (!AvailableSite(approaching)) approaching = -1;
         World.SetSealOpen(s.sealBroken);
         if (visualState >= 0 && !lastSeal && s.sealBroken) soundscape.Chime(true);
         lastSeal = s.sealBroken;
@@ -237,8 +251,17 @@ public sealed class Room06Chapter : MonoBehaviour
     public Vector3 SitePoint(int i) => World.Target(Sites[i]).position;
     bool SameSide(Vector3 p) => Story.State.sealBroken || (Hunter.position.z < Room06World.Barrier.z) == (p.z < Room06World.Barrier.z);
     static float Distance(Vector3 a, Vector3 b) { a.y = b.y; return Vector3.Distance(a, b); }
+    internal bool AvailableSite(int i)
+    {
+        if (i < 0 || i >= Sites.Length) return false;
+        if (Sites[i] == "cureFragment") return !UnifiedGameState.LoadCurrent().fragmentChapel;
+        if (Sites[i] == "purificationRelic") return !UnifiedGameState.LoadCurrent().HasClaimed(UnifiedGameState.ChapelAsh);
+        return true;
+    }
+
     bool InReach(int i)
     {
+        if (!AvailableSite(i)) return false;
         var point = SitePoint(i);
         if (!SameSide(point) || Distance(Hunter.position, point) > 2.3f) return false;
         var origin = Hunter.position + Vector3.up * .9f;
@@ -275,6 +298,7 @@ public sealed class Room06Chapter : MonoBehaviour
         float nearest = 1.25f;
         for (int i = 0; i < Sites.Length; i++)
         {
+            if (!AvailableSite(i)) continue;
             var root = World.Target(Sites[i]);
             if (hit.transform == root || hit.transform.IsChildOf(root)) { best = i; break; }
             float d = Distance(hit.point, root.position);
@@ -295,11 +319,13 @@ public sealed class Room06Chapter : MonoBehaviour
         return true;
     }
 
-    void Visit(int i)
+    internal void Visit(int i)
     {
         approaching = -1;
+        if (!AvailableSite(i) || !InReach(i)) return;
         Combat.Motion.Stop(true);
         Story.Interact(Sites[i]);
+        RefreshWorld();
         soundscape.Chime(false);
         BlockGameplay();
     }

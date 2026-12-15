@@ -12,6 +12,8 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
     public static bool BlocksInput => IsOpen || (Instance && (Instance.closing || Time.frameCount <= Instance.blockFrame));
 
     readonly HashSet<string> discovered = new HashSet<string>();
+    readonly List<string> chronology = new List<string>();
+    string dirtySlot;
     readonly HashSet<string> unread = new HashSet<string>();
 
     public bool Concluded { get; private set; }
@@ -59,20 +61,22 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         get
         {
             if (!library) library = FindObjectOfType<CourtyardLibraryArrival>();
-            return Has("room02.map") && Has("room02.diary") && !LibraryConcluded &&
-                (library != null || Has("room02.crypt") || Has("room02.seal"));
+            return InLibraryHall && Has("room02.map") && Has("room02.diary") &&
+                !LibraryConcluded && !Has("room02.crypt");
         }
     }
 
     bool InLibraryHall => library && library.UsesFormalHallControls;
     bool ShowCourtyardEntry => courtyard != null || Has("room01.silver") || Has("room01.runes") ||
-        Has("room01.tally") || Has("room01.warning") || Has("room01.holywater") ||
+        Has("room01.tally") || Has("room01.warning") || Has("room01.ash") || Has("room01.fragment") ||
         Has("room01.silverdash") || Has("room01.conclusion");
-    bool ShowLibraryEntry => InLibraryHall || Has("room02.map") || Has("room02.diary") ||
+    bool ShowLibraryEntry => InLibraryHall || Has("room02.open") || Has("room02.map") || Has("room02.diary") ||
         Has("room02.seal") || Has("room02.crypt") || Has("room02.conclusion");
-    bool ShowCryptEntry => crypt != null || Has("room04.seal") || Has("room04.echo") ||
+    bool ShowCryptEntry => crypt != null || Has("room04.arrival") || Has("room04.seal") || Has("room04.echo") ||
         Has("room05.fragment") || Has("room05.witness") || Has("room04.cloth") || Has("room04.chains") || Has("room05.record");
-    bool ShowChapelEntry => chapel != null || Has("room06.record") || Has("room06.mist") ||
+    bool ShowRitualEntry => (crypt && crypt.CurrentRoom == 5) || Has("room05.arrival") || Has("room05.cleared") ||
+        Has("room05.fragment") || Has("room05.witness") || Has("room05.record");
+    bool ShowChapelEntry => chapel != null || Has("room06.arrival") || Has("room06.fragment") || Has("room06.ash") || Has("room06.record") || Has("room06.mist") ||
         Has("room06.seal") || Has("room06.altar") || Has("room06.complete");
     bool ShowThroneEntry => throne != null || Has("room08.arrival") || Has("room08.stance") || Has("room08.victory");
     bool ShowArsenalEntry => combat != null || courtyard != null || Has("room01.holywater") ||
@@ -123,12 +127,13 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         if (Instance && Instance != this) { Destroy(gameObject); return; }
         Instance = this;
         DontDestroyOnLoad(gameObject);
-        discovered.Add("mission");
+        Remember("mission");
         SceneManager.activeSceneChanged += SceneChanged;
     }
 
     void OnDestroy()
     {
+        if(survey)Destroy(survey);
         if (Instance != this) return;
         FinishClosingImmediate();
         open = false;
@@ -154,27 +159,30 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         LibraryWrongAttempt = false;
     }
 
-    public string[] ExportRecords()
+    bool Remember(string id)
     {
-        var entries = new string[discovered.Count];
-        discovered.CopyTo(entries);
-        return entries;
+        if (string.IsNullOrEmpty(id) || !discovered.Add(id)) return false;
+        chronology.Add(id);
+        return true;
     }
+
+    public string[] ExportRecords() => chronology.ToArray();
 
     public void RestoreRecords(string[] entries)
     {
         if (entries == null) return;
-        foreach (var id in entries)
-            if (!string.IsNullOrEmpty(id)) discovered.Add(id);
+        foreach (var id in entries) Remember(id);
+        Concluded |= Has("forest");
     }
 
     public bool Has(string id) => discovered.Contains(id);
 
     public void Record(string id)
     {
-        if (string.IsNullOrEmpty(id)) return;
-        if (discovered.Add(id) && ShouldTrackUnread(id))
-            unread.Add(id);
+        if (!Remember(id)) return;
+        if (ShouldTrackUnread(id)) unread.Add(id);
+        if (CourtyardSave.HasSelectedRun && (id.StartsWith("room04.") || id.StartsWith("room05.") ||
+            id.StartsWith("room06.") || id.StartsWith("room08."))) dirtySlot = CourtyardSave.Slot;
     }
 
     static bool ShouldTrackUnread(string id) =>
@@ -186,8 +194,10 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         open = false;
         Time.timeScale = 1f;
         discovered.Clear();
+        chronology.Clear();
+        dirtySlot = null;
         unread.Clear();
-        discovered.Add("mission");
+        Remember("mission");
         Concluded = false;
         WrongAttempt = false;
         wrongCourtyardChoice = false;
@@ -201,13 +211,14 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
 
     public void Open()
     {
-        if (DemoPauseMenu.BlocksInput || CourtyardPresentation.BlocksInput || CinematicChapterReveal.IsPlaying ||
+        if (SkillLoadoutOverlay.BlocksInput || DemoGameplayGate.Traveling || DemoPauseMenu.BlocksInput || CourtyardPresentation.BlocksInput || CinematicChapterReveal.IsPlaying ||
             PrologueCastleReveal.BlocksInput || open || EvidenceInspection.IsOpen ||
             (PrologueNarrative.Instance && PrologueNarrative.Instance.HasPanel))
             return;
         var activeLibrary = FindObjectOfType<CourtyardLibraryArrival>();
         if (activeLibrary && activeLibrary.IsReadingPage) return;
         RefreshChapterContext();
+        if (crypt && (crypt.ModalOpen || crypt.PreparationOpen || crypt.SessionBlocked || crypt.InspectingMotion)) return;
         if (chapel && chapel.Overlay) return;
         if (throne && throne.InteractionLocksPlayer) return;
 
@@ -217,7 +228,9 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
             player.TakeManualControl();
 
         RefreshChapterContext();
-        SelectContextualArticle();
+        SyncRelicNotes();
+        if (requestChart) { selected="chart"; Survey(); }
+        else SelectContextualArticle();
         MarkViewed(selected);
         rightPageScroll = Vector2.zero;
         if (throne && throne.boss) throne.boss.EndParryFocus();
@@ -332,6 +345,7 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
 
     void LateUpdate()
     {
+        FlushLateChapterNotes();
         if (closing)
         {
             float closeElapsed = Time.realtimeSinceStartup - closeAnimStart;
@@ -585,67 +599,36 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
 
     void SelectContextualArticle()
     {
-        if (CourtyardChoicesReady) { selected = "courtyard"; return; }
-        if (PrologueChoicesReady) { selected = "mission"; return; }
-        if (LibraryChoicesReady || InLibraryHall) { selected = "library"; return; }
-        if (throne != null) { selected = "throne"; return; }
-        if (chapel != null) { selected = "chapel"; return; }
-        if (crypt != null) { selected = "crypt"; return; }
-        if (HasUnreadIn("library")) { selected = "library"; return; }
-        if (HasUnreadIn("courtyard")) { selected = "courtyard"; return; }
-        if (HasUnreadIn("arsenal")) { selected = "arsenal"; return; }
-        if (courtyard != null && ShowCourtyardEntry) { selected = "courtyard"; return; }
+        if (throne) selected = "throne";
+        else if (chapel) selected = "chapel";
+        else if (crypt) selected = crypt.CurrentRoom == 5 ? "ritual" : "crypt";
+        else if (InLibraryHall) selected = "library";
+        else if (courtyard) selected = "courtyard";
+        else selected = "mission";
+    }
+
+    static string ArticleFor(string id)
+    {
+        if (id == "trail" || id == "emblem" || id == "witness") return id;
+        if (id == "room01.holywater" || id == "room01.silverdash") return "arsenal";
+        if (id.StartsWith("room01.")) return "courtyard";
+        if (id.StartsWith("room02.")) return "library";
+        if (id.StartsWith("room04.")) return "crypt";
+        if (id.StartsWith("room05.")) return "ritual";
+        if (id.StartsWith("room06.")) return "chapel";
+        if (id.StartsWith("room08.")) return "throne";
+        return "mission";
     }
 
     public bool HasUnreadIn(string articleId)
     {
-        switch (articleId)
-        {
-            case "mission": return unread.Contains("forest") || unread.Contains("mentor");
-            case "trail": return unread.Contains("trail");
-            case "emblem": return unread.Contains("emblem");
-            case "witness": return unread.Contains("witness");
-            case "courtyard":
-                return unread.Contains("room01.silver") || unread.Contains("room01.runes") ||
-                       unread.Contains("room01.tally") || unread.Contains("room01.warning") ||
-                       unread.Contains("room01.conclusion");
-            case "library":
-                return unread.Contains("room02.map") || unread.Contains("room02.diary") ||
-                       unread.Contains("room02.seal") || unread.Contains("room02.crypt") ||
-                       unread.Contains("room02.conclusion");
-            case "arsenal":
-                return unread.Contains("room01.holywater") || unread.Contains("room01.silverdash");
-            default: return false;
-        }
+        foreach (string id in unread) if (ArticleFor(id) == articleId) return true;
+        return false;
     }
 
     void MarkViewed(string articleId)
     {
-        switch (articleId)
-        {
-            case "mission": unread.Remove("forest"); unread.Remove("mentor"); break;
-            case "trail": unread.Remove("trail"); break;
-            case "emblem": unread.Remove("emblem"); break;
-            case "witness": unread.Remove("witness"); break;
-            case "courtyard":
-                unread.Remove("room01.silver");
-                unread.Remove("room01.runes");
-                unread.Remove("room01.tally");
-                unread.Remove("room01.warning");
-                unread.Remove("room01.conclusion");
-                break;
-            case "library":
-                unread.Remove("room02.map");
-                unread.Remove("room02.diary");
-                unread.Remove("room02.seal");
-                unread.Remove("room02.crypt");
-                unread.Remove("room02.conclusion");
-                break;
-            case "arsenal":
-                unread.Remove("room01.holywater");
-                unread.Remove("room01.silverdash");
-                break;
-        }
+        if (unread.Count != 0) unread.RemoveWhere(id => ArticleFor(id) == articleId);
     }
 
     void Update()
@@ -653,6 +636,13 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         if (!courtyard && !prologue && !library && !crypt && !chapel && !throne)
             RefreshChapterContext();
         const KeyCode toggleKey = KeyCode.J;
+        if(!chapel && Input.GetKeyDown(KeyCode.M) && !closing && !DemoPauseMenu.BlocksInput)
+        {
+            if(open && selected=="chart") Close();
+            else if(open)SelectArticle("chart");
+            else OpenChart();
+            return;
+        }
         if (open)
         {
             if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(toggleKey)) { Close(); return; }
@@ -720,7 +710,7 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
     {
         rightPageScroll = Vector2.zero;
         Concluded = true;
-        discovered.Add("forest");
+        Remember("forest");
         feedback = CourtyardText.Get("Blood by the storehouse, drag marks under the trees, and a survivor who heard the body hauled away. Whatever took them went up the pine road.", "仓库旁的血迹、树林下的拖拽痕迹，再加上幸存者的目击证词——抓走村民的东西沿着松林山道上去了。");
     }
 
@@ -732,8 +722,11 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         if (ShowCourtyardEntry) items.Add("courtyard");
         if (ShowLibraryEntry) items.Add("library");
         if (ShowCryptEntry) items.Add("crypt");
+        if (ShowRitualEntry) items.Add("ritual");
         if (ShowChapelEntry) items.Add("chapel");
         if (ShowThroneEntry) items.Add("throne");
+        if(!chapel)items.Add("chart");
+        items.Add("story");
         if (ShowArsenalEntry) items.Add("arsenal");
         items.Add("elias");
         if (Has("witness")) items.Add("villager");
@@ -750,14 +743,16 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
         SelectArticle(items[(current + direction + items.Length) % items.Length], direction);
     }
 
-    void SelectArticle(string id, int dirHint = 0)
+    internal void SelectArticle(string id, int dirHint = 0)
     {
         if (id == selected) return;
         var items = AllNavigableEntries();
         int oldIdx = System.Array.IndexOf(items, selected);
         int newIdx = System.Array.IndexOf(items, id);
+        if (newIdx < 0) return;
         int dir = dirHint != 0 ? dirHint : (newIdx >= oldIdx ? 1 : -1);
         selected = id;
+        if(id=="chart")Survey();
         MarkViewed(id);
         rightPageScroll = Vector2.zero;
         TriggerPageFlip(dir);
@@ -945,7 +940,7 @@ public sealed partial class FieldNotesJournal : MonoBehaviour
                               "← / ↑ / ↓ / →  翻页     ·     滚轮  上下阅读"),
             StampInk(12, new Color(.78f, .72f, .59f, .82f)));
         Rect closeRect = new Rect(BookOuter.xMax - 190, BookOuter.yMax + 12, 190, 30);
-        const string closeHint = "J";
+        string closeHint = selected=="chart"?"M":"J";
         GUI.Label(closeRect, CourtyardText.Get($"[{closeHint} / ESC]  Close Tome", $"[{closeHint} / ESC]  合上古籍"),
             StampInk(13, new Color(.84f, .76f, .58f, .92f), TextAnchor.UpperRight));
         if (GUI.Button(closeRect, GUIContent.none, GUIStyle.none)) Close();

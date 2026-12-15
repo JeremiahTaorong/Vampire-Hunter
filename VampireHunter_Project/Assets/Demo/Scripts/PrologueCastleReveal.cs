@@ -166,9 +166,11 @@ internal sealed class PrologueCastleReveal : MonoBehaviour
         {
             var style = StoryUi.Text(Mathf.RoundToInt(Screen.height * .033f), true);
             float y = Screen.height * .867f;
-            StoryUi.Fill(new Rect(Screen.width * .16f, y - 8f, Screen.width * .68f, Screen.height * .059f),
-                new Color(.008f, .006f, .004f, .72f));
-            GUI.Label(new Rect(Screen.width * .175f, y, Screen.width * .65f, Screen.height * .055f), subtitle, style);
+            var line = new Rect(Screen.width * .175f, y, Screen.width * .65f, Screen.height * .055f);
+            var shadow = new GUIStyle(style);
+            shadow.normal.textColor = new Color(0, 0, 0, .85f);
+            GUI.Label(new Rect(line.x + 1, line.y + 2, line.width, line.height), subtitle, shadow);
+            GUI.Label(line, subtitle, style);
         }
         float handoffFade = Ease(10.85f, 11.1f, elapsed) * (1f - Ease(11.27f, 11.8f, elapsed));
         float fade = Mathf.Max(.65f * Dip(elapsed, 3.65f, .34f), .56f * Dip(elapsed, 8.65f, .26f), handoffFade);

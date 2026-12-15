@@ -8,7 +8,7 @@ namespace VampireHunter.Finale
 public partial class ThroneRoomDirector
 {
     enum FinaleStance { Undecided, Accept, Reject }
-    enum FinaleEnding { None, Humanity, Inheritance, TooLate }
+    internal enum FinaleEnding { None, Humanity, Inheritance, TooLate }
 
     [Serializable]
     sealed class FinaleCheckpoint
@@ -40,7 +40,7 @@ public partial class ThroneRoomDirector
 #if UNITY_EDITOR
             return Path.GetFullPath(Path.Combine(Application.dataPath, "../Library/ThroneRoomFinale.json"));
 #else
-            return Path.Combine(Application.persistentDataPath, "ThroneRoomFinale.json");
+            return Path.Combine(RunStorage.Root, "ThroneRoomFinale.json");
 #endif
         }
     }
@@ -83,6 +83,7 @@ public partial class ThroneRoomDirector
         var saved = ReadCheckpoint(FinaleSavePath) ?? ReadCheckpoint(FinaleSavePath + ".bak");
         if (saved == null || !saved.locked) return false;
         checkpoint = saved;
+        RecordFinale(saved);
         startingCorruption = saved.corruption;
         fragmentsCollected = saved.fragments;
         pendingCorruption = 0f;
@@ -120,7 +121,28 @@ public partial class ThroneRoomDirector
     {
         if (!WriteCheckpoint(saved)) return false;
         checkpoint = saved;
+        RecordFinale(saved);
         return true;
+    }
+
+    void RecordFinale(FinaleCheckpoint saved)
+    {
+        if (!CourtyardSave.HasSelectedRun) return;
+        var notes = FieldNotesJournal.Ensure();
+        notes.Record("room08.locked");
+        if (saved.fallenBeforeDialogue) notes.Record("room08.fallen");
+        if (saved.stance != FinaleStance.Undecided)
+            notes.Record(saved.stance == FinaleStance.Accept ? "room08.accept" : "room08.reject");
+        if (saved.ending != FinaleEnding.None)
+            notes.Record("room08.ending." + saved.ending);
+        var bag = UnifiedGameState.LoadCurrent();
+        if (bag.finalArenaLocked == saved.locked && bag.finalStance == (int)saved.stance &&
+            bag.preBossPermanentFallen == saved.fallenBeforeDialogue && bag.endingId == (int)saved.ending) return;
+        bag.finalArenaLocked = saved.locked;
+        bag.preBossPermanentFallen = saved.fallenBeforeDialogue;
+        bag.finalStance = (int)saved.stance;
+        bag.endingId = (int)saved.ending;
+        UnifiedGameState.SaveCurrent();
     }
 
     void SaveVictory()

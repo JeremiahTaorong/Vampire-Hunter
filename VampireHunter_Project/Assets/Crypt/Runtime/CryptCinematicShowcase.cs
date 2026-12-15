@@ -14,7 +14,7 @@ namespace VampireHunter.Crypt
             if(Array.IndexOf(Environment.GetCommandLineArgs(),"--crypt-cinematic-showcase")<0)return;
             var chapter=FindObjectOfType<CryptChapter>();if(!chapter)return;
             chapter.autoLoad=false;
-            if(string.IsNullOrEmpty(chapter.saveRootOverride))chapter.saveRootOverride=System.IO.Path.Combine(Application.persistentDataPath,"CryptCinematicReview");
+            if(string.IsNullOrEmpty(chapter.saveRootOverride))chapter.saveRootOverride=System.IO.Path.Combine(RunStorage.Root,"CryptCinematicReview");
             new GameObject("04 and 05 cinematic review").AddComponent<CryptCinematicShowcase>();
         }
         bool complete;

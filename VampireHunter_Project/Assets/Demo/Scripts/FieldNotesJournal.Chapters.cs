@@ -25,7 +25,8 @@ public sealed partial class FieldNotesJournal
         StoryUi.Fill(new Rect(x, y, w, 1.2f), new Color(.35f, .24f, .14f, .55f));
         y += 16f;
 
-        if (IsPrologueActiveSection())
+        if(selected=="chart") DrawSurvey(x,y,w);
+        else if (IsPrologueActiveSection())
         {
             y = DrawLeftPrologueSpread(x, y, w);
         }
@@ -37,17 +38,13 @@ public sealed partial class FieldNotesJournal
         {
             y = DrawLeftLibrarySpread(x, y, w);
         }
-        else if (selected == "crypt")
+        else if (selected == "story")
         {
-            y = DrawLeftCryptSpread(x, y, w);
+            y = DrawRelicLedger(x, y, w);
         }
-        else if (selected == "chapel")
+        else if (selected == "crypt" || selected == "ritual" || selected == "chapel" || selected == "throne")
         {
-            y = DrawLeftChapelSpread(x, y, w);
-        }
-        else if (selected == "throne")
-        {
-            y = DrawLeftThroneSpread(x, y, w);
+            y = DrawJourneyLeft(x, y, w);
         }
         else if (selected == "arsenal")
         {
@@ -64,12 +61,15 @@ public sealed partial class FieldNotesJournal
 
     string FolioRomanNumber()
     {
-        if (IsPrologueActiveSection()) return CourtyardText.Get("Folio I", "卷一");
-        if (selected == "courtyard") return CourtyardText.Get("Folio II", "卷二");
-        if (selected == "library") return CourtyardText.Get("Folio III", "卷三");
-        if (selected == "crypt") return CourtyardText.Get("Folio IV", "卷四");
-        if (selected == "chapel") return CourtyardText.Get("Folio V", "卷五");
-        if (selected == "throne") return CourtyardText.Get("Folio VI", "卷六");
+        if(selected=="chart") return Note("MAP","地图");
+        if (IsPrologueActiveSection()) return CourtyardText.Get("Prologue", "序章");
+        if (selected == "courtyard") return CourtyardText.Get("Chapter I", "第一章");
+        if (selected == "library") return CourtyardText.Get("Chapter II", "第二章");
+        if (selected == "crypt") return CourtyardText.Get("Chapter III", "第三章");
+        if (selected == "ritual") return CourtyardText.Get("Chapter IV", "第四章");
+        if (selected == "chapel") return CourtyardText.Get("Chapter V", "第五章");
+        if (selected == "throne") return CourtyardText.Get("Finale", "终章");
+        if (selected == "story") return CourtyardText.Get("The case", "剧情解析");
         if (selected == "arsenal") return CourtyardText.Get("Field Craft", "技艺");
         return CourtyardText.Get("Dossier", "人物档案");
     }
@@ -163,21 +163,31 @@ public sealed partial class FieldNotesJournal
 
         y += boxH + 18f;
         GUI.Label(new Rect(x, y, w, 54),
-            CourtyardText.Get("Arcade ledger & Elias's blade-notch both point east.",
-                              "回廊总簿与 Elias Voss 刀痕同指东桥。"),
+            Has("room01.tally") && Has("room01.trailmark") ?
+                CourtyardText.Get("The tally and the blade notch both point east.",
+                              "回廊的登记板与碑文下的刀痕同指东桥。") :
+                CourtyardText.Get("Compare the marks at each site.", "把各处的痕迹逐一对照。"),
             ScriptInk(16, InkSepia, TextAnchor.UpperLeft));
         return y + 60f;
     }
 
     float DrawLeftLibrarySpread(float x, float y, float w)
     {
-        GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("Library Blueprint", "藏书大厅实时手绘图"), TitleInk(26, InkDark));
+        GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("Library Blueprint", "藏书大厅勘测图"), TitleInk(26, InkDark));
+        if (!puzzle || !InLibraryHall || !Has("room02.map"))
+        {
+            y += 52f;
+            if (Has("room02.map")) y = DrawInkSection(x,y,w,CourtyardText.Get("ROUTE","路线"),
+                CourtyardText.Get("South foyer  →  Lower stacks  →  Upper gallery  →  North gate","南侧前厅  →  下层书廊  →  上层书廊  →  北门"),false);
+            y = DrawInkSection(x,y,w,CourtyardText.Get("FIELD NOTES","调查情况"), LibraryLead(), false);
+            return y;
+        }
         y += 38f;
 
         bool r1Open = puzzle && puzzle.r1 && puzzle.r1.isOpen;
         bool r2Open = puzzle && puzzle.r2 && puzzle.r2.isOpen;
         bool r3Open = puzzle && puzzle.r3 && puzzle.r3.isOpen;
-        bool unlocked = Has("room02.crypt") || (puzzle && puzzle.solved);
+        bool unlocked = Has("room02.crypt") || Has("room02.open") || (puzzle && puzzle.solved);
 
         string routeState;
         if (Has("room02.crypt"))
@@ -235,7 +245,7 @@ public sealed partial class FieldNotesJournal
 
         DrawInkNode(upper.x + 14, upper.y + 28, cellW - 28, 34, CourtyardText.Get("Upper Gallery", "上层书廊"), r2Open, null);
         DrawInkNode(upper.x + 14, upper.y + 70, cellW - 28, 38,
-            CourtyardText.Get("East Blood Seal", "东墙血印门"), Has("room02.seal"), null, crimson: true);
+            CourtyardText.Get("East Blood Seal", "东墙血印"), Has("room02.seal"), null, crimson: true);
 
         DrawInkNode(sanctum.x + 14, sanctum.y + 28, cellW - 28, 34, CourtyardText.Get("Door Opener", "开门装置（门左侧）"), unlocked, null);
         DrawInkNode(sanctum.x + 14, sanctum.y + 70, cellW - 28, 38,
@@ -249,33 +259,24 @@ public sealed partial class FieldNotesJournal
     {
         GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("Hunter’s Craft", "教团技艺手记"), TitleInk(26, InkDark));
         y += 38f;
-        GUI.Label(new Rect(x, y, w, 34),
-            CourtyardText.Get("Human Order creed: silver, sanctified water, steel discipline.",
-                              "人类阶段戒律：银刃、圣水、步法，不染血力。"),
-            ScriptInk(16, InkSepia, TextAnchor.UpperLeft));
-        y += 42f;
-
         bool holy = Has("room01.holywater") || (combat && combat.HolyWaterUnlocked) || (courtyard && courtyard.HolyWaterUnlocked);
         bool dash = Has("room01.silverdash") || (combat && combat.SilverDashUnlocked) || (courtyard && courtyard.SilverDashUnlocked);
-
-        y = DrawInkSection(x, y, w,
-            CourtyardText.Get("HOLY WATER [Q]", "圣水 [Q]") + (holy ? "  ✓" : "  —"),
-            holy ? CourtyardText.Get("8m ground throw · 6s CD · 22 DMG · 2.8m stagger & 45% slow. Windup hit cancels cleanly.",
-                                     "8米落点投掷 · 6秒CD · 22伤 · 2.8米硬直减速45%；前摇被打断不进CD。")
-                 : CourtyardText.Get("Unlocks upon forest hunt or courtyard combat.", "森林猎杀或庭院交战解锁。"), holy);
-
-        y = DrawInkSection(x, y, w,
-            CourtyardText.Get("SILVER DASH [C]", "银光冲刺 [C]") + (dash ? "  ✓" : "  —"),
-            dash ? CourtyardText.Get("Cursor lunge · 5s CD · 5.5m / 26 DMG once per foe · 0.10s startup i-frames.",
-                                     "指敌/指地突进 · 5秒CD · 5.5米 / 26伤（单敌一次） · 0.10秒起步无敌。")
-                 : CourtyardText.Get("Defeat the Courtyard Blood Thrall to unlock.", "击败庭院血仆后解锁。"), dash);
-
-        y = DrawInkSection(x, y, w,
-            CourtyardText.Get("GUARD [RMB]  ·  ROLL [SPACE]", "举剑格挡 [右键] · 翻滚 [空格]"),
-            CourtyardText.Get("Held guard parries frontal blows; Space roll holds longer i-frames than Silver Dash.",
-                              "右键格挡震退正面攻击；空格翻滚无敌时间长于银光冲刺。"), false);
-
-        return y;
+        if (holy) y = DrawInkSection(x,y,w,Note("HOLY WATER  [Q]","圣水  [Q]"),
+            Note("A thrown vial slows enemies near the landing point.","投向地面，减缓落点附近敌人的行动。"),false);
+        if (dash) y = DrawInkSection(x,y,w,Note("SILVER DASH  [C]","银光冲刺  [C]"),
+            Note("A quick lunge toward a target or a point on the ground.","朝目标或地面落点快速突进。"),false);
+        if (Infected)
+        {
+            y = DrawInkSection(x,y,w,Note("BLOOD BURST  [Q]","血爆  [Q]"),
+                Note("Spend Blood to break a blood shield. Change skills with [L] outside combat.",
+                    "消耗血能击破血盾。可在墓穴及之后的区域脱战后按 [L] 装配。"), true);
+            if (Has("room06.mist")) y = DrawInkSection(x,y,w,Note("BLOOD MIST DASH  [C]","血雾冲刺  [C]"),
+                Note("Move toward the far side and dash through blood seals.","朝封印的另一侧移动，按 [C] 穿过血印。"), true);
+            if (Bound) y = DrawInkSection(x,y,w,Note("PERMANENT FALL","永久堕落"),
+                Note("Only blood skills remain available.","已永久堕落，只能使用血系技能。"), true);
+        }
+        return DrawInkSection(x,y,w,Note("GUARD  [RMB]  ·  ROLL  [SPACE]","格挡  [右键]   ·   翻滚  [空格]"),
+            Note("Hold to guard, or time the guard for a deflection.","长按右键格挡，把握时机可弹反。"), false);
     }
 
     float DrawLeftDossierSpread(float x, float y, float w)
@@ -288,7 +289,7 @@ public sealed partial class FieldNotesJournal
             ScriptInk(16, InkSepia, TextAnchor.UpperLeft));
         y += 40f;
 
-        y = DrawInkEntryRow(x, y, w, "elias", "Elias Voss · " + CourtyardText.Get("Missing Mentor", "失联导师"));
+        y = DrawInkEntryRow(x, y, w, "elias", "Elias Voss · " + CourtyardText.Get("Mentor", "导师"));
         if (Has("witness")) y = DrawInkEntryRow(x, y, w, "villager", CourtyardText.Get("The Witness · Villager", "目击村民"));
         y = DrawInkEntryRow(x, y, w, "village", CourtyardText.Get("The Border Village", "边境村落"));
         if (Has("forest")) y = DrawInkEntryRow(x, y, w, "forest", CourtyardText.Get("The Pine Ridge", "松林山道"));
@@ -307,21 +308,25 @@ public sealed partial class FieldNotesJournal
                 HasUnreadIn("courtyard"), CourtyardChoicesReady ? CourtyardText.Get("DEDUCE", "可推演") : Has("room01.conclusion") ? "✓" : null));
         if (ShowLibraryEntry)
             rows.Add(("library", CourtyardText.Get("Ch. II · The Library Hall", "第二章 · 藏书大厅"),
-                HasUnreadIn("library"), LibraryChoicesReady ? CourtyardText.Get("SOLVE", "可归纳") : LibraryConcluded || Has("room02.crypt") ? "✓" : null));
+                HasUnreadIn("library"), LibraryChoicesReady ? CourtyardText.Get("SOLVE", "可归纳") : Has("room02.crypt") ? "✓" : null));
         if (ShowCryptEntry)
-            rows.Add(("crypt", CourtyardText.Get("Ch. III · The Crypt & Ritual", "第三章 · 地下墓穴与血祭"),
-                false, (Has("room05.fragment") && Has("room05.witness")) || (crypt && crypt.progress != null && crypt.progress.fragment && crypt.progress.survivorHeard) ? "✓" : null));
+            rows.Add(("crypt", CourtyardText.Get("Ch. III · The Crypt", "第三章 · 地下墓穴"),
+                HasUnreadIn("crypt"), Has("room04.echo") ? "✓" : null));
+        if (ShowRitualEntry)
+            rows.Add(("ritual", CourtyardText.Get("Ch. IV · The Ritual Hall", "第四章 · 血祭大厅"),
+                HasUnreadIn("ritual"), Has("room05.cleared") && Has("room05.fragment") && Has("room05.witness") ? "✓" : null));
         if (ShowChapelEntry)
             rows.Add(("chapel", CourtyardText.Get("Ch. V · The Ruined Chapel", "第五章 · 残破礼拜堂"),
-                false, (chapel && chapel.Story && chapel.Story.State.sealBroken) || Has("room06.seal") ? "✓" : null));
+                HasUnreadIn("chapel"), Has("room06.complete") ? "✓" : null));
         if (ShowThroneEntry)
             rows.Add(("throne", CourtyardText.Get("Finale · The Throne Room", "终章 · 王座大厅"),
-                false, (throne && throne.IsEnding) || Has("room08.victory") ? "✓" : null));
+                HasUnreadIn("throne"), HasEnding ? "✓" : null));
+        rows.Add(("story", CourtyardText.Get("The case · Evidence & inventory", "剧情解析 · 线索与随身物品"), false, null));
         if (ShowArsenalEntry)
             rows.Add(("arsenal", CourtyardText.Get("Craft & Bestiary · Field Manual", "猎人技艺与遭遇图鉴"),
                 HasUnreadIn("arsenal"), null));
 
-        float rowStep = rows.Count >= 6 ? 25f : 30f;
+        float rowStep = rows.Count >= 8 ? 23f : rows.Count >= 6 ? 25f : 30f;
         float top = LeftPageRect.yMax - (30f + rows.Count * rowStep + 14f);
         StoryUi.Fill(new Rect(x, top - 10f, w, 1f), new Color(.35f, .24f, .14f, .45f));
         GUI.Label(new Rect(x, top, w, 20), CourtyardText.Get("CHAPTER INDEX", "章节目录"), StampInk(11, InkFaded));
@@ -375,12 +380,12 @@ public sealed partial class FieldNotesJournal
     {
         switch (selected)
         {
+            case "chart": return DrawSurveyKey(w);
             case "mission": return DrawRightPrologueMission(w);
             case "courtyard": return DrawRightCourtyard(w);
             case "library": return DrawRightLibrary(w);
-            case "crypt": return DrawRightCrypt(w);
-            case "chapel": return DrawRightChapel(w);
-            case "throne": return DrawRightThrone(w);
+            case "story": return DrawStoryAnalysis(w);
+            case "crypt": case "ritual": case "chapel": case "throne": return DrawJourneyRight(w);
             case "arsenal": return DrawRightArsenal(w);
             default: return DrawRightTextEntry(w);
         }
@@ -411,13 +416,20 @@ public sealed partial class FieldNotesJournal
         }
 
         y = DrawIlluminatedParagraph(y, w, Mission);
-        if (Has("trail")) y = DrawInkSection(0, y, w, CourtyardText.Get("B L O O D   T R A I L", "血 迹 拖 痕"), Trail, false);
-        if (Has("emblem")) y = DrawInkSection(0, y, w, CourtyardText.Get("W O R N   C R O S S", "磨 损 银 章"), Cross, false);
-        if (Has("witness")) y = DrawInkSection(0, y, w, CourtyardText.Get("W I T N E S S", "目 击 证 词"), Witness, false);
+        foreach (var id in chronology)
+        {
+            if (id == "trail") y = DrawInkSection(0,y,w,Note("BLOOD TRAIL","血迹拖痕"),Trail,false);
+            if (id == "emblem") y = DrawInkSection(0,y,w,Note("WORN CROSS","磨损银章"),Cross,false);
+            if (id == "witness") y = DrawInkSection(0,y,w,Note("WITNESS","目击证词"),Witness,false);
+        }
 
         if (Concluded)
         {
-            y = DrawInkSection(0, y, w, CourtyardText.Get("CONCLUSION · INTO THE PINES", "推理结论 · 深入松林"), feedback, true);
+            y = DrawInkSection(0, y, w, CourtyardText.Get("CONCLUSION · INTO THE PINES", "推理结论 · 深入松林"),
+                CourtyardText.Get("The drag marks and the witness agree. Follow the pine road east.",
+                    "拖痕的方向与证词吻合，村民被带上了东面的松林山道。"), true);
+            if (Has("mentor")) y = DrawInkSection(0,y,w,Note("RIDGE ROAD","松林山道"),
+                Note("Elias left his mark on the road to the castle.","通往古堡的山道上，留下了 Elias 的猎人刻记。"),false);
             StampWaxSeal(w - 94f, y - 6f);
             y += 84f;
         }
@@ -427,7 +439,7 @@ public sealed partial class FieldNotesJournal
             if (!Has("trail")) missing += CourtyardText.Get("Examine the severed arm and blood trail. ", "调查断臂与血迹拖痕。");
             if (!Has("witness")) missing += CourtyardText.Get("Finish all three questions with the survivor. ", "与幸存者完成全部三项询问。");
             if (!Has("emblem")) missing += CourtyardText.Get("Collect the worn cross.", "拾取磨损的银十字章。");
-            y = DrawInkNote(y, w, missing, false);
+            if (!string.IsNullOrEmpty(missing)) y = DrawInkNote(y, w, missing, false);
         }
         return y;
     }
@@ -468,6 +480,11 @@ public sealed partial class FieldNotesJournal
                     ? CourtyardText.Get("\"Do not trust everything you see.\" — Elias\nKnife-notch beneath points across the east bridge.",
                         "“别轻信眼前所见。”——Elias Voss\n下方刀痕指向东桥。")
                     : CourtyardText.Warning, false);
+        if (Has("room01.fragment") || Has("room01.ash"))
+            y = DrawInkSection(0, y, w, CourtyardText.Get("OPTIONAL FINDS", "沿途拾取 · 不计入三处物证"),
+                (Has("room01.fragment") ? CourtyardText.Get("Ruins · cure fragment", "庭院废墟 · 已取解药碎片") : "") +
+                (Has("room01.fragment") && Has("room01.ash") ? "\n" : "") +
+                (Has("room01.ash") ? CourtyardText.Get("Mausoleum · ash box recovered", "陵墓旁 · 已取洁净圣灰") : ""), false);
         if (Has("room01.conclusion"))
         {
             y = DrawInkSection(0, y, w, CourtyardText.Get("COURTYARD CONCLUSION", "庭院结论"),
@@ -497,209 +514,46 @@ public sealed partial class FieldNotesJournal
                     "布局图标明三座转轴路线，日记也透露了他对血之治愈力的动摇。"), true);
         }
 
-        if (Has("room02.map"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("LAYOUT MAP", "布局图"),
-                CourtyardText.Get(
-                    "M = 2A + B\nA:\n[ 0  4  4 ]\n[ 4  4  0 ]\n[ 4  0  4 ]\nB:\n[ 0  1  1 ]\n[ 1  1  0 ]\n[ 1  1  1 ]\nWhat is this?",
-                    "M = 2A + B\nA：\n[ 0  4  4 ]\n[ 4  4  0 ]\n[ 4  0  4 ]\nB：\n[ 0  1  1 ]\n[ 1  1  0 ]\n[ 1  1  1 ]\n这是什么？"), false);
-        if (Has("room02.diary"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("ELIAS'S DIARY", "Elias Voss 日记"),
-                CourtyardText.Get("He saw blood close an open wound—and wondered how many hunters might survive if tamed.",
-                    "亲眼看见鲜血愈合伤口后，他开始思索若能约束这股力量能救下多少同袍。"), false);
-        if (Has("room02.seal"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("EAST BLOOD SEAL", "东墙血印密室"),
-                CourtyardText.Get("Matches Elias's layout sigil. Only blood power from the crypt can unseal it.",
-                    "与布局图背面印记相同；需在墓穴获得血力后折返开启。"), false);
-        if (Has("room02.crypt"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("CRYPT PASSAGE", "墓穴通道"),
-                CourtyardText.Get("Archive drive engaged—north descent open.", "传动装置已启动，北侧通道敞开。"), false);
-        if (Has("room02.conclusion"))
+        foreach (var id in chronology)
         {
-            y = DrawInkSection(0, y, w, CourtyardText.Get("ARCHIVE SYNTHESIS", "档案归纳"),
-                CourtyardText.Get("Grief and forbidden hope pulled Elias below toward the Blood Source and sealed wing.",
-                    "执念与救治之望引他走入地底血源，亦连向东墙血印密室。"), true);
-            StampWaxSeal(w - 94f, y - 6f);
-            y += 84f;
+            if (id == "room02.map")
+                y = DrawInkSection(0, y, w, CourtyardText.Get("LAYOUT MAP", "布局图"),
+                    "M = 2A + B\nA = [ 0  4  4 ]      B = [ 0  1  1 ]\n       [ 4  4  0 ]             [ 1  1  0 ]\n       [ 4  0  4 ]             [ 1  1  1 ]", false);
+            if (id == "room02.diary")
+                y = DrawInkSection(0,y,w,CourtyardText.Get("ELIAS'S DIARY","Elias Voss 的日记"),
+                    CourtyardText.Get("He came to destroy the Blood Source. After seeing a wound close, he wondered if it could save other hunters.",
+                        "他本来要摧毁血之源。亲眼看见伤口愈合后，他开始设想，能否用它救下其他猎人。"),false);
+            if (id == "room02.seal")
+                y = DrawInkSection(0,y,w,CourtyardText.Get("THE EAST WALL","东墙血印"),
+                    Has("room01.fragment") ? CourtyardText.Get("The archive has collapsed. The vial in the margin is already in my pack.",
+                        "墙后的旧血库早已坍塌。批注提到的庭院药瓶已在行囊中。") :
+                        CourtyardText.Get("The archive has collapsed. A marginal note points back to the ruined chapel in the courtyard.",
+                        "墙后的旧血库早已坍塌。批注指向庭院内的礼拜堂废墟。"),false);
+            if (id == "room02.conclusion")
+                y = DrawInkSection(0,y,w,CourtyardText.Get("DEDUCTION","推演结论"),
+                    CourtyardText.Get("His diary explains why he took the stairs. He still hoped to master the blood.",
+                        "日记解释了他为何深入地下。他相信自己能约束血之源，用它救人。"),true);
         }
-        return y;
-    }
-
-    float DrawLeftCryptSpread(float x, float y, float w)
-    {
-        GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("Crypt & Ritual Hall", "地下墓穴与血祭"), TitleInk(26, InkDark));
-        y += 38f;
-        GUI.Label(new Rect(x, y, w, 28),
-            CourtyardText.Get("Beneath the Library — blood seal, echoes, and the first cure fragment.",
-                "藏书大厅之下——古代血印、旧猎人共鸣与第一份解药碎片。"),
-            ScriptInk(15, InkSepia, TextAnchor.UpperLeft));
-        y += 38f;
-        bool sealDone = Has("room04.seal") || (crypt && crypt.progress != null && crypt.progress.infected);
-        bool echoDone = Has("room04.echo") || (crypt && crypt.progress != null && crypt.progress.echoAttuned);
-        bool fragDone = Has("room05.fragment") || (crypt && crypt.progress != null && crypt.progress.fragment);
-        bool witDone = Has("room05.witness") || (crypt && crypt.progress != null && crypt.progress.survivorHeard);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("ANCIENT SEAL (04)", "古代血印（04）"),
-            sealDone ? CourtyardText.Get("Blood infection awakened BP & Corruption.", "血印感染已触发，解锁血能（BP）与腐化（C）。") : CourtyardText.Get("Follow the disturbed graves to the central blood seal.", "沿着被翻动过的墓冢调查中央古代血印。"), sealDone);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("OLD HUNTER SEAL (04)", "旧猎人封印（04）"),
-            echoDone ? CourtyardText.Get("Passage to the ritual hall is open.", "已产生共鸣，通往血祭大厅的北门已开。") : CourtyardText.Get("Hold E at the northern iron gate to resonate and unseal.", "靠近北侧铁门按住 E 共鸣解封。"), echoDone);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("ANTIDOTE & WITNESS (05)", "解药碎片与证词（05）"),
-            fragDone && witDone ? CourtyardText.Get("Fragment 1/3 & witness testimony secured.", "已取得第 1/3 份解药碎片与幸存者证词。") : CourtyardText.Get("Prepare at the hall entrance, equip Blood Burst [Q], and break the guardian's shield.", "于入口准备区装备「血爆 [Q]」，破除守卫血盾并夺回解药碎片与证词。"), fragDone);
-        return y;
-    }
-
-    float DrawRightCrypt(float w)
-    {
-        float y = DrawRightTitle(w, CourtyardText.Get("Chapter III · The Crypt", "第三章 · 地下墓穴"));
-        bool sealDone = Has("room04.seal") || (crypt && crypt.progress != null && crypt.progress.infected);
-        bool echoDone = Has("room04.echo") || (crypt && crypt.progress != null && crypt.progress.echoAttuned);
-        bool fragDone = Has("room05.fragment") || (crypt && crypt.progress != null && crypt.progress.fragment);
-        bool witDone = Has("room05.witness") || (crypt && crypt.progress != null && crypt.progress.survivorHeard);
-        if (Has("room04.cloth"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("TORN HUNTER CLOTH", "撕裂的猎人布片"),
-                CourtyardText.Get("Black Order fabric caught beneath fallen stone—someone entered recently.", "压在落石下的黑色教团布料，不久前曾有猎人经过这里。"), false);
-        if (Has("room04.chains"))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("EMPTY CHAINS", "空铁链"),
-                CourtyardText.Get("Iron worn bright by struggling hands; the missing villagers were brought down alive.", "被挣扎磨损发亮的铁链——失踪的村民是被活生生带到地下的。"), false);
-        if (sealDone)
-            y = DrawInkSection(0, y, w, CourtyardText.Get("BLOOD INFECTION", "古代血印与感染"),
-                CourtyardText.Get("The seal forced the Blood Source into my veins. Blood Burst [Q] breaks blood shields.", "血印唤醒了体内的血之源。按 Q 施放「血爆」可击破守卫的血盾。"), true);
-        if (echoDone)
-            y = DrawInkSection(0, y, w, CourtyardText.Get("OLD HUNTER GATE RESONANCE", "旧猎人封印共鸣"),
-                CourtyardText.Get("The infected blood unlocked the northern gate into the Ritual Hall.", "受感染的血脉与旧猎人封印共鸣，通往血祭大厅的大门随之敞开。"), false);
-        if (Has("room05.record"))
-            y = DrawInkSection(0, y, w, "Elias Voss · " + CourtyardText.Get("FIELD NOTES", "战地手记"),
-                CourtyardText.Get("\"Do not mistake its gift for freedom. The cost remains, even when the pain has passed.\"", "“不要把它的馈赠误认作自由。即便痛苦消退，代价依然存在。”"), false);
-        if (fragDone)
-            y = DrawInkSection(0, y, w, CourtyardText.Get("ANTIDOTE FRAGMENT (1 / 3)", "解药碎片（1 / 3）"),
-                CourtyardText.Get("Elias Voss searched for a cure before surrendering to the power.", "Elias Voss 在屈服于血脉力量之前，也曾试图寻找解药。"), true);
-        if (witDone)
-        {
-            y = DrawInkSection(0, y, w, CourtyardText.Get("SURVIVOR TESTIMONY", "幸存者证词"),
-                CourtyardText.Get("A hunter who knew the symbols came down here—the villagers thought he came to save them.", "曾有一位熟知符文的猎人来到地下——村民们原以为他是来救人的。"), true);
-            StampWaxSeal(w - 94f, y - 6f);
-            y += 84f;
-        }
-        return y;
-    }
-
-    float DrawLeftChapelSpread(float x, float y, float w)
-    {
-        GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("The Ruined Chapel", "残破礼拜堂"), TitleInk(26, InkDark));
-        y += 38f;
-        var st = chapel && chapel.Story ? chapel.Story.State : null;
-        string summary = st == null
-            ? CourtyardText.Get("Sanctum ruins, sacred font, and the blood-mist seal.", "礼拜堂废墟、圣水洗礼池与血雾封印。")
-            : CourtyardText.Get($"HP {st.hp} · BP {st.bp} · Corruption {st.committedC}/100", $"生命 {st.hp} · 血能 {st.bp} · 腐化 {st.committedC}/100");
-        GUI.Label(new Rect(x, y, w, 28), summary, ScriptInk(15, InkSepia, TextAnchor.UpperLeft));
-        y += 38f;
-        bool fontDone = st != null && st.fontUsed;
-        bool altarDone = st != null && st.altar != 0;
-        bool mistDone = (st != null && st.mistUnlocked) || Has("room06.mist");
-        bool sealDone = (st != null && st.sealBroken) || Has("room06.seal");
-        y = DrawInkSection(x, y, w, CourtyardText.Get("FONT & ALTAR VOWS", "圣水池与誓言祭坛"),
-            altarDone
-                ? (st.altar == 1 ? CourtyardText.Get("Font purified; Vigil oath chosen.", "已饮圣水；誓言祭坛选择「守夜圣誓」。")
-                                 : CourtyardText.Get("Font used; Chalice blood pact chosen.", "已触洗礼；誓言祭坛选择「血杯密契」。"))
-                : (fontDone ? CourtyardText.Get("Purification Font used. Examine the Altar of Vows.", "已调查圣水池，请前往誓言祭坛做出抉择。")
-                            : CourtyardText.Get("Inspect the Purification Font & Altar of Vows.", "在礼拜堂中段调查圣水池与誓言祭坛。")), fontDone || altarDone);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("BLOOD MIST DASH [C]", "血雾冲刺 [C]"),
-            mistDone ? CourtyardText.Get("Learned at Elias's training rack. Hold WASD toward the other side of the seal and press C to cross.", "已自训练架领悟「血雾冲刺」，按住 WASD 瞄准封印另一侧，再按 C 穿过。")
-                     : CourtyardText.Get("Study Elias's confession & training rack in the ruins.", "阅读 Elias Voss 的手记并前往训练架习得「血雾冲刺」。"), mistDone);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("NORTH SANCTUM SEAL", "北侧血雾封印与守卫"),
-            sealDone ? CourtyardText.Get("Crossed the seal and defeated the Crimson Keeper.", "已突破血雾封印并击败赤血守卫，王座大门敞开。")
-                     : CourtyardText.Get("Break through the north blood seal with C to face the keeper.", "面对北侧封印按 C 施放血雾冲刺突破，迎战赤血守卫。"), sealDone);
-        return y;
-    }
-
-    float DrawRightChapel(float w)
-    {
-        float y = DrawRightTitle(w, CourtyardText.Get("Chapter V · Ruined Chapel", "第五章 · 残破礼拜堂"));
-        var st = chapel && chapel.Story ? chapel.Story.State : null;
-        bool recordDone = (st != null && st.recordRead) || Has("room06.record");
-        bool mistDone = (st != null && st.mistUnlocked) || Has("room06.mist");
-        bool sealDone = (st != null && st.sealBroken) || Has("room06.seal");
-        y = DrawInkSection(0, y, w, CourtyardText.Get("ELIAS VOSS'S CONFESSION", "Elias Voss 的遗留手记"),
-            recordDone
-                ? CourtyardText.Get("Elias documented the cost of the Blood Source and left behind the Blood Mist art for crossing sealed sanctums.", "Elias Voss 在手记中记录了血源的代价，并留下了能够穿越封印的「血雾冲刺」技艺。")
-                : CourtyardText.Get("Seek Elias Voss's last record inside the chapel ruins to learn why he came here.", "在礼拜堂废墟中寻找 Elias Voss 留下的最后手记。"), recordDone);
-        y = DrawInkSection(0, y, w, CourtyardText.Get("CHAPEL ARSENAL", "礼拜堂战技与补给"),
-            CourtyardText.Get("[LMB] Attack · [RMB] Guard/Deflect · [Space] Roll · [F] Sword · [T] Torch · [K] Silver Bolt · [C] Blood Mist Dash · [Q] Blood Burst · [R] Sword Combo · [1] Tincture · [2] Blood Regeneration",
-                              "[左键] 攻击 · [长按右键] 格挡/弹反 · [空格] 翻滚 · [F] 收拔剑 · [T] 火把 · [K] 银弩箭 · [C] 血雾冲刺 · [Q] 血爆 · [R] 剑术连招 · [1] 药剂 · [2] 血能再生"), false);
-        if (st != null && st.archiveRead)
-            y = DrawInkSection(0, y, w, CourtyardText.Get("ARCHIVE REGISTER", "档案名册"),
-                CourtyardText.Get("The expedition went silent beneath the sanctum. The archive records that Elias ordered the villagers taken before claiming he had no choice.", "教团的探查队在圣所下失去音讯。名册记载，Elias Voss 先下令带走村民，随后才声称自己别无选择。"), false);
-        if (st != null && st.vestryRead)
-            y = DrawInkSection(0, y, w, CourtyardText.Get("VESTRY INVENTORY", "圣衣室清单"),
-                CourtyardText.Get("Silver bolts and tinctures were rationed for the final descent. Elias returned the consecrated water unopened and left the silver clasp behind.", "银弩箭和药剂被调往王座大厅。Elias Voss 归还了未开封的圣水，并留下了银扣。"), false);
-        if (st != null && (st.towerDiscovered || st.recordRead))
-            y = DrawInkSection(0, y, w, CourtyardText.Get("BELL TOWER LEAD", "钟楼线索"),
-                CourtyardText.Get("A vial carved by the west stair points to the Bell Tower. Check the clock marks there.",
-                                  "西侧楼梯旁的药瓶刻痕指向钟楼，可查看那里的钟面刻记。"), st.towerDiscovered);
-        if (mistDone && sealDone)
-        {
-            y = DrawInkSection(0, y, w, CourtyardText.Get("SANCTUM CLEARANCE", "突破圣所"),
-                CourtyardText.Get("With the Crimson Keeper fallen, only the Throne Room doors remain ahead.", "赤血守卫已经倒下，前方即是 Elias Voss 所在的王座大厅。"), true);
-            StampWaxSeal(w - 94f, y - 6f);
-            y += 84f;
-        }
-        return y;
-    }
-
-    float DrawLeftThroneSpread(float x, float y, float w)
-    {
-        GUI.Label(new Rect(x, y, w, 36), CourtyardText.Get("The Throne Room", "终章 · 王座大厅"), TitleInk(26, InkDark));
-        y += 38f;
-        int cur = throne ? Mathf.CeilToInt(throne.EffectiveCorruption) : 0;
-        int thr = throne ? Mathf.RoundToInt(throne.fallenThreshold) : 80;
-        int frags = throne ? throne.fragmentsCollected : 0;
-        string summary = throne
-            ? CourtyardText.Get($"Cure Fragments {frags}/3 · Corruption {cur}/{thr}", $"解药碎片 {frags}/3 · 当前腐化 {cur}/{thr}")
-            : CourtyardText.Get("Final confrontation with Elias Voss.", "与导师 Elias Voss 的最终对决。");
-        GUI.Label(new Rect(x, y, w, 28), summary, ScriptInk(15, cur >= thr ? InkCrimson : InkSepia, TextAnchor.UpperLeft));
-        y += 38f;
-        y = DrawInkSection(x, y, w, CourtyardText.Get("THE MENTOR'S STAND", "王座下的导师"),
-            throne && throne.StanceChosen
-                ? (throne.AcceptedPower ? CourtyardText.Get("You accepted Elias's blood pact—Blood Burst strengthened at greater corruption cost.", "你接受了血脉力量——血爆获得强化，但每次施放将付出更高腐化代价。")
-                                        : CourtyardText.Get("You refused the Blood Source—deflect counters are honed by silver conviction.", "你拒绝了血源诱惑——坚守人性的弹反反击更加凌厉。"))
-                : CourtyardText.Get("Inspect clues around the hall or approach the preparation altar [E] to seal the route and confront Elias Voss.", "调查大厅内的线索，或在准备好后靠近战前祭坛按 [E] 开启终战对话。"), throne && throne.StanceChosen);
-        y = DrawInkSection(x, y, w, CourtyardText.Get("BLOOD AWAKENING DUEL", "决斗要点"),
-            CourtyardText.Get("Use [RMB] to deflect strikes, [Space] to evade red rain circles, and [WASD + C] to dash across Blood Lock.", "用 [右键] 弹反斩击，用 [空格] 躲开红圈血雨，遭血锁束缚时以 [WASD + C] 血雾冲刺突围。"), false);
-        return y;
-    }
-
-    float DrawRightThrone(float w)
-    {
-        float y = DrawRightTitle(w, CourtyardText.Get("Finale · Elias Voss", "终章 · 与 Elias Voss 的了断"));
-        int cur = throne ? Mathf.CeilToInt(throne.EffectiveCorruption) : 0;
-        int thr = throne ? Mathf.RoundToInt(throne.fallenThreshold) : 80;
-        y = DrawInkSection(0, y, w, CourtyardText.Get("CORRUPTION THRESHOLD", "腐化界限与结局分歧"),
-            CourtyardText.Get($"Staying below {thr} Corruption with all 3 fragments preserves Humanity; accepting the Blood Source leads to Inheritance; falling above {thr} seals Too Late.",
-                              $"持有全部 3 份解药碎片且腐化低于 {thr} 可守住「人性」；接受血脉将走向「继承」；腐化达到或超过 {thr} 则堕落为「为时已晚」。"), cur >= thr);
-        y = DrawInkSection(0, y, w, CourtyardText.Get("THRONE ROOM CONTROLS", "终战操控清单"),
-            CourtyardText.Get("[WASD] Move · [LMB] Attack · [RMB] Deflect / Hold Guard · [MMB] Lock target · [R] Sword Combo · [K] Silver Bolt · [C] Blood Mist Dash · [Q] Blood Burst · [X] Leap",
-                              "[WASD] 移动 · [左键] 攻击 · [右键] 弹反／长按格挡 · [中键] 锁敌 · [R] 剑术连招 · [K] 银弩箭 · [C] 血雾冲刺 · [Q] 血爆 · [X] 跃击"), false);
-        if (throne && throne.IsEnding)
-        {
-            y = DrawInkSection(0, y, w, CourtyardText.Get("FINAL RECORD", "终战归档"),
-                CourtyardText.Get("The bell of dawn rings over the ruined keep. Your final choice has been etched into the Order's chronicle.", "破晓钟声响彻残破古堡，你的最终抉择已被刻入教团编年史。"), true);
-            StampWaxSeal(w - 94f, y - 6f);
-            y += 84f;
-        }
+        y = DrawInkNote(y,w,LibraryLead(),false);
         return y;
     }
 
     float DrawRightArsenal(float w)
     {
-        float y = DrawRightTitle(w, CourtyardText.Get("Field Bestiary", "遭遇生物图鉴"));
-        y = DrawInkSection(0, y, w, CourtyardText.Get("BLOOD THRALL · 70 HP", "血仆 · 70 HP"),
-            CourtyardText.Get("Infected villager. Telegraph swings are easy to parry [RMB] or break with Holy Water [Q].",
-                              "血疫侵蚀者。挥击前摇明显，可举剑弹反或用圣水 [Q] 硬直减速。"), false);
-
-        y = DrawInkSection(0, y, w, CourtyardText.Get("BLOOD BEAST · 180 HP", "血兽 · 180 HP"),
-            CourtyardText.Get("Circles before pouncing. Toss Holy Water [Q] during crouch windup, then Silver Dash [C].",
-                              "中距游走后伏身长扑；前摇投圣水 [Q] 减速打断，再接银光冲刺 [C]。"), false);
-
-        y = DrawInkNote(y, w, CourtyardText.Get("Order Covenant: Human craft relies on silver and sanctified water—never blood.",
-            "教团戒律：人类技艺仅依凭银器与圣水，不涉血力。"), false);
+        float y=DrawRightTitle(w,CourtyardText.Get("Field notes","遭遇图鉴"));
+        if (Has("forest") || ShowCourtyardEntry)
+            y=DrawInkSection(0,y,w,CourtyardText.Get("BLOOD THRALL","血仆"),
+                CourtyardText.Get("Watch for the raised arm. Guard or roll as it closes in.","留意抬手的动作，接近时格挡或翻滚。"),false);
+        if (ShowCourtyardEntry && (Has("room01.silver") || (courtyard && courtyard.State != null && courtyard.State.cleared)))
+            y=DrawInkSection(0,y,w,CourtyardText.Get("BLOOD BEAST","血兽"),
+                CourtyardText.Get("It crouches before a pounce. Dodge to the side or use holy water.","伏身后会向前扑击。侧身闪避，或用圣水打断。"),false);
+        if (ShowRitualEntry)
+            y=DrawInkSection(0,y,w,CourtyardText.Get("RITUAL GUARDIAN","血祭守卫"),
+                CourtyardText.Get("Blood Burst breaks its shield. Strikes restore Blood.","血爆可破血盾，普通攻击可回收血能。"),false);
+        if (Has("room06.seal"))
+            y=DrawInkSection(0,y,w,CourtyardText.Get("BELL WARDEN","执钟者"),
+                CourtyardText.Get("Leap [X] over ground waves.","用跃击 [X] 越过地面的冲击波。"),false);
+        if (Has("room04.seal")) y=DrawInkNote(y,w,AshRules(),false);
         return y;
     }
 
@@ -717,7 +571,7 @@ public sealed partial class FieldNotesJournal
         string body = selected == "trail" ? CourtyardText.Get("A clean-severed forearm cooling in the mud, with a heavy drag furrow aimed east into the pines.", "泥地里一截正在变冷的齐断前臂，沉重的拖拽沟痕直指东面松林。") :
             selected == "emblem" ? CourtyardText.Get("Chapter silver with its catch-ring wrenched open—Elias's baldric mark, dropped beside the raid.", "教团银质十字章，扣环被硬生生扯开——这是 Elias Voss 佩带上的信物，掉在袭击现场旁。") :
             selected == "witness" ? CourtyardText.Get("From behind the stone wall he heard bodies dragged east, and saw a cloaked hunter pass the beasts untouched.", "他在石墙后听见尸体被拖向东方，并亲眼看见一名披斗篷的猎人安然穿过怪物群。") :
-            selected == "elias" ? CourtyardText.Get("Chapter veteran who rode to the keep and vanished. His silver lay in the village mud—yet his notches still guide up the ridge.", "骑马前往古堡后失联的教团老兵。他的银章落在村口的泥地里——但他的追踪刻记仍在指引着上山的路。") :
+            selected == "elias" ? MentorAccount() :
             selected == "villager" ? CourtyardText.Get("Shaken witness behind the garden wall. Heard heavy drags toward the pines and watched a cloaked figure pass untouched.", "躲在菜园石墙后瑟瑟发抖的幸存者，听见朝松林拖去的重物声，并目睹那道披斗篷的身影毫发无损地经过。") :
             selected == "village" ? CourtyardText.Get("Boarded shutters and frost. What began on the pine road reached the well-yard last night.", "木板钉死的窗棂与寒霜。从松林小路开始的灾祸，昨晚终于蔓延到了水井院落。") :
             selected == "forest" ? CourtyardText.Get("Cold mist between the pines. Every smear and drag furrow climbs straight toward the keep.", "松林间弥漫着刺骨的冷雾。每一道血渍与拖拽沟痕都笔直通往山巅古堡。") :

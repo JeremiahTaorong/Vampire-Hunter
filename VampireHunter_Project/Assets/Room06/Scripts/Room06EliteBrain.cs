@@ -219,6 +219,7 @@ public sealed class Room06EliteBrain : MonoBehaviour
         previousWaveRadius = 0;
         previousPlayerRadius = Flat(player.transform.position - SlamCenter).magnitude;
         sequence++; NativeAttacks++;
+        CombatPresence.Threat(transform,true,kind==AttackKind.BellSlam);
         FaceLocked();
         SetState(ActionState.Windup, kind == AttackKind.DoubleSweep ? .8f : kind == AttackKind.BellSlam ? 1.1f : .9f);
         return true;

@@ -20,7 +20,7 @@ namespace VampireHunter.Crypt
         AudioSource score;
         Vector3 playerPos, sealPos, forwardDir, sideDir, returnPos;
         Quaternion returnRot;
-        float started, originalFov, elapsed;
+        float originalFov, elapsed;
 
         public static void Begin(CryptChapter owner)
         {
@@ -51,12 +51,11 @@ namespace VampireHunter.Crypt
             returnPos = view.transform.position;
             returnRot = view.transform.rotation;
 
-            started = Time.unscaledTime;
             elapsed = 0f;
             if (hunter && hunter.Alive) hunter.StandForConversation(sealPos);
 
             var ambience = Resources.Load<AudioClip>("ChapterReveal/PrologueAmbience");
-            if (ambience)
+            if (ambience && !ChapterPassage.Descending)
             {
                 score = gameObject.AddComponent<AudioSource>();
                 score.clip = ambience;
@@ -69,7 +68,8 @@ namespace VampireHunter.Crypt
         void LateUpdate()
         {
             if (active != this) return;
-            elapsed = Time.unscaledTime - started;
+            if (chapter && chapter.SessionBlocked) return;
+            elapsed += Mathf.Min(Time.unscaledDeltaTime,.1f);
             if (elapsed >= Duration || (elapsed > 1.0f && (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.Space))))
             {
                 Finish();
@@ -153,8 +153,8 @@ namespace VampireHunter.Crypt
             if (alpha > .01f)
             {
                 string line = elapsed < 3.4f
-                    ? "藏书大厅之下，被封存的古老血脉已从内部惊动……"
-                    : "循着幽暗石廊向前——调查前方散发红光的古代血印。";
+                    ? CourtyardText.Get("Beneath the library, something stirred within the seal.","藏书大厅之下，被封存的古老血脉已从内部惊动……")
+                    : CourtyardText.Get("Follow the stone passage to the glowing blood seal.","循着幽暗石廊向前——调查前方散发红光的古代血印。");
                 float scale = Screen.width / 2048f;
                 GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
                 StoryUi.Subtitle(new Rect(307, (Screen.height - bar) / scale - 100f, 1434, 76), line, alpha);

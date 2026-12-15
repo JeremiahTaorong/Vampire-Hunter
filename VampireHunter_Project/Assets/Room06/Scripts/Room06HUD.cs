@@ -360,12 +360,18 @@ public sealed class Room06HUD : MonoBehaviour
                 c.AbsorbHoldProgress,c.IsAbsorbing,c.ChannelProgress,CourtyardText.ChineseFont);
             return;
         }
-        if(c.Busy||Chapter.Nearby<0)return;
-        string label="[ "+ControlBinding("interact")+" ]  "+T(Room06Chapter.SiteNames[Chapter.Nearby]);
+        if(c.Busy || !Chapter.AvailableSite(Chapter.Nearby))return;
+        string id=Room06Chapter.Sites[Chapter.Nearby];
+        string action=id=="cureFragment" ? L("Take cure fragment","拾取解药碎片") :
+            id=="purificationRelic" ? L("Take consecrated ash","拾取洁净圣灰") : T(Room06Chapter.SiteNames[Chapter.Nearby]);
+        string label="[ "+ControlBinding("interact")+" ]  "+action;
         Vector2 p=new Vector2(1024,Screen.height/Scale*.65f);
         if(Chapter.View)
         {
-            Vector3 sp=Chapter.View.WorldToScreenPoint(Chapter.SitePoint(Chapter.Nearby)+Vector3.up*.85f);
+            var point=Chapter.SitePoint(Chapter.Nearby);
+            bool relic=id=="cureFragment" || id=="purificationRelic";
+            if(relic) StoryUi.DrawWorldDiamondMarker(Chapter.View,point+Vector3.up*.14f);
+            Vector3 sp=Chapter.View.WorldToScreenPoint(point+Vector3.up*(relic?1.08f:.85f));
             if(sp.z>0)p=new Vector2(sp.x/Scale,(Screen.height-sp.y)/Scale);
         }
         var style=ui.Text(21,S.Paper);float width=Mathf.Clamp(style.CalcSize(new GUIContent(label)).x+30,230,480);
@@ -491,11 +497,19 @@ public sealed class Room06HUD : MonoBehaviour
     }
     string MapDescription()
     {
-        string s=T(Chapter.Story.Objective)+"\n\n";
+        var bag=UnifiedGameState.LoadCurrent();
+        string s=T(Chapter.Story.Objective)+"\n\n"+L("Cure fragments  ","解药碎片  ")+bag.CureCount+
+            L("   ·   Ash  ×","   ·   洁净圣灰  ×")+bag.purificationRelics+"\n";
+        if (KnowsVial && !bag.fragmentChapel) s+=L("Blue ring · alcove just north of the west stair\n","青环 · 西侧断阶北边的壁龛\n");
+        if (KnowsAsh && !bag.HasClaimed(UnifiedGameState.ChapelAsh)) s+=L("Amber ring · between the vestry tombs\n","金环 · 东侧圣器室深处的石棺之间\n");
+        s+="\n";
         string[] names={"South forecourt","West archive","East vestry","Inner sanctum"};
         for(int i=0;i<4;i++)s+=(i+1)+"  "+T(names[i])+"\n"+T(Chapter.Story.IsEncounterCleared(i+1)?"Cleared":"Uncleared")+"\n\n";
         return s+L("The pale marker is your position. The small ochre marks show records, training and supplies. The northern seal changes colour after it opens.","浅色标记为你的位置；小型赭色标记表示记录、训练架和补给。北侧封印开启后会改变颜色。");
     }
+    bool KnowsVial => Chapter.Story.State.towerDiscovered || Chapter.Story.State.recordRead ||
+        Vector3.Distance(Chapter.Hunter.position, Room06World.CureFragment)<4f;
+    bool KnowsAsh => Chapter.Story.State.vestryRead || Vector3.Distance(Chapter.Hunter.position,Room06World.PurificationRelic)<4f;
     void DrawChapelMap(Rect map)
     {
         float unit=Mathf.Min(map.width/66,map.height/92);
@@ -514,6 +528,19 @@ public sealed class Room06HUD : MonoBehaviour
         {
             var t=Chapter.World.Target(id);if(!t)continue;var p=Project(t.position.x,t.position.z);S.Fill(new Rect(p.x-2,p.y-2,4,4),S.InkGold);
         }
+        void Relic(Vector3 point,Color ink)
+        {
+            var center=Project(point.x,point.z);
+            for (int i=0;i<16;i++)
+            {
+                float a=i*Mathf.PI*.125f, b=(i+1)*Mathf.PI*.125f;
+                S.Line(center+new Vector2(Mathf.Cos(a),Mathf.Sin(a))*7,center+new Vector2(Mathf.Cos(b),Mathf.Sin(b))*7,ink);
+            }
+            S.Fill(new Rect(center.x-2,center.y-2,4,4),ink);
+        }
+        var inventory=UnifiedGameState.LoadCurrent();
+        if(KnowsVial && !inventory.fragmentChapel)Relic(Room06World.CureFragment,new Color(.05f,.38f,.45f));
+        if(KnowsAsh && !inventory.HasClaimed(UnifiedGameState.ChapelAsh))Relic(Room06World.PurificationRelic,new Color(.68f,.36f,.04f));
         var hunter=Project(Chapter.Hunter.position.x,Chapter.Hunter.position.z);
         S.Fill(new Rect(hunter.x-5,hunter.y-5,10,10),S.Paper);S.Frame(new Rect(hunter.x-5,hunter.y-5,10,10),S.InkDark);
         ui.Label(new Rect(map.x,map.y-23,map.width,23),T("North / Throne Room"),ui.Text(15,S.InkSepia,TextAnchor.MiddleCenter));
@@ -528,7 +555,7 @@ public sealed class Room06HUD : MonoBehaviour
         GUI.matrix=Matrix4x4.TRS(new Vector3((Screen.width-440*scale)*.5f,(Screen.height-700*scale)*.5f,0),Quaternion.identity,new Vector3(scale,scale,1));
         Rect panel=new Rect(0,0,440,700);draft.panel=ScreenRect(panel);ui.Panel(panel);
         ui.Label(new Rect(24,27,392,52),draft.title,ui.Text(38,S.StoryGold,TextAnchor.MiddleCenter));ui.GoldRule(new Rect(174,83,92,8));
-        string[] labels={"Resume","Chapter map","Field journal",L("Skill guide","技能说明"),"Restart chapter…","Quit to desktop"};
+        string[] labels={"Resume","Chapter map","Field journal",L("Skill guide","技能说明"),"Restart chapter…",L("Quit game  ·  Q","退出游戏  ·  Q")};
         for(int i=0;i<labels.Length;i++)
         {
             Rect r=new Rect(39,106+i*57,362,48);

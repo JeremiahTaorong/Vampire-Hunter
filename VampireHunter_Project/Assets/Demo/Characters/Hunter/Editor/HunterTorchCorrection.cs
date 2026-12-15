@@ -1,8 +1,9 @@
 using UnityEngine;using UnityEditor;using UnityEditor.SceneManagement;using System.IO;using System.Linq;
-[InitializeOnLoad] public static class HunterTorchCorrection {
+public static class HunterTorchCorrection {
  const string E="Evidence/hunter-torch-correction-20261030/";
- static HunterTorchCorrection(){EditorApplication.delayCall+=AttachBindingTest;}
- static void AttachBindingTest(){if(EditorApplication.isPlayingOrWillChangePlaymode||File.Exists(E+"binding-attached.txt"))return;var p=Object.FindObjectOfType<HunterTorchPose>();if(!p)return;if(!p.GetComponent<HunterTorchCorrectionProbe>())p.gameObject.AddComponent<HunterTorchCorrectionProbe>();EditorSceneManager.SaveScene(p.gameObject.scene);File.WriteAllText(E+"binding-attached.txt","Rigid palm binding test attached.");}
+ // The test changes the scene and drives the camera. Never attach it on editor load.
+ [MenuItem("Vampire Demo/Hunter/Attach Legacy Torch Binding Test")]
+ static void AttachBindingTest(){if(EditorApplication.isPlayingOrWillChangePlaymode||File.Exists(E+"binding-attached.txt"))return;var p=Object.FindObjectOfType<HunterTorchPose>();if(!p||!p.gameObject.scene.path.EndsWith("/PrologueSettlement_HunterTorch.unity"))return;Directory.CreateDirectory(E);if(!p.GetComponent<HunterTorchCorrectionProbe>())p.gameObject.AddComponent<HunterTorchCorrectionProbe>();EditorSceneManager.SaveScene(p.gameObject.scene);File.WriteAllText(E+"binding-attached.txt","Rigid palm binding test attached.");}
  static void Fix(){if(EditorApplication.isPlayingOrWillChangePlaymode||File.Exists(E+"fixed.txt"))return;Directory.CreateDirectory(E);EditorSceneManager.OpenScene("Assets/Demo/Scenes/PrologueSettlement_HunterTorch.unity");var p=Object.FindObjectOfType<HunterTorchPose>();var a=p.bridge.animator;var torch=a.GetComponentsInChildren<Transform>(true).First(t=>t.name=="Hunter Left Torch");
  var mesh=torch.GetComponentInChildren<MeshFilter>().transform;mesh.localRotation=Quaternion.identity;mesh.localPosition=new Vector3(0,.15f,0);
  foreach(var ps in torch.GetComponentsInChildren<ParticleSystem>()){ps.transform.localPosition=new Vector3(0,ps.name=="fx_smoke"?.79f:.70f,0);if(ps.name=="fx_fire")ps.GetComponent<Renderer>().sharedMaterial=AssetDatabase.LoadAssetAtPath<Material>("Assets/Viking Village/Materials/Effects/mat_fx_fire_01.mat");}

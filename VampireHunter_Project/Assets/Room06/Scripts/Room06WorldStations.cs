@@ -115,11 +115,11 @@ public sealed partial class Room06World
         m.FrameAt(ReturnExit);
         // Antidote Fragment 3/3 in the shadowed alcove corner beside the collapsed bell stair.
         GothicRelicModels.CreateCureFragment(targets["cureFragment"], Vector3.zero, true, 1.0f);
-        Solid("Chapel cure fragment",CureFragment+Vector3.up*.42f,P(.65f,.85f,.65f),site:"cureFragment");
+        Solid("Chapel cure fragment",CureFragment+Vector3.up*.675f,P(.65f,1.35f,.65f),site:"cureFragment");
 
         // Carryable Purification Relic (R13) in the eastern vestry back corner.
         GothicRelicModels.CreatePurificationRelic(targets["purificationRelic"], Vector3.zero, true, 1.0f);
-        Solid("Consecrated ash reliquary",PurificationRelic+Vector3.up*.38f,P(.62f,.76f,.62f),site:"purificationRelic");
+        Solid("Consecrated ash reliquary",PurificationRelic+Vector3.up*.585f,P(.62f,1.17f,.62f),site:"purificationRelic");
 
         Commit(m,"Rite furnishings • font, covenant, record and practice stand");
         BuildSeal();

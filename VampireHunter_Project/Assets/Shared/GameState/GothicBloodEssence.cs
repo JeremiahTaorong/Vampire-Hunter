@@ -168,6 +168,8 @@ public sealed class GothicBloodEssence : MonoBehaviour
 
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
+        // Unity requires all velocity axes to use the same curve mode.
+        vel.x = vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.y = new ParticleSystem.MinMaxCurve(0.22f, 0.55f);
 
         var sizeLife = ps.sizeOverLifetime;
@@ -507,7 +509,10 @@ sealed class GothicEssenceBurstVfx : MonoBehaviour
 
         var vel = ps.velocityOverLifetime;
         vel.enabled = true;
+        // Unity requires all velocity axes to use the same curve mode.
+        vel.x = vel.z = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.y = new ParticleSystem.MinMaxCurve(0.9f, 1.8f);
+        vel.orbitalX = vel.orbitalZ = new ParticleSystem.MinMaxCurve(0f, 0f);
         vel.orbitalY = new ParticleSystem.MinMaxCurve(2.2f, 3.8f);
 
         var col = ps.colorOverLifetime;

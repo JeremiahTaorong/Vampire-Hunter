@@ -25,6 +25,18 @@ public static class Room01Build
 #endif
     }
 
+#if UNITY_EDITOR_OSX
+    [MenuItem("Vampire Demo/Build Release Candidate (macOS)")]
+    public static void ReleaseCandidate()
+    {
+        string folder = Path.Combine("ReleaseCandidate", DateTime.Now.ToString("yyyyMMdd-HHmmssfff"));
+        string path = Build(BuildTarget.StandaloneOSX, DemoChapterLauncher.GameTitleChinese + ".app", folder, BuildOptions.CleanBuildCache | BuildOptions.CompressWithLz4HC);
+        SetMacDisplayNames(path);
+        RunMacBundleTool(path, "/usr/bin/codesign", "--verify --deep --strict .");
+        Debug.Log("RC VERIFIED " + path);
+    }
+#endif
+
     const string Library = "Assets/Chapters/LibraryHall/Scenes/LibraryHall_Presentation_Detail.unity";
     const string LibraryNav = "Assets/Chapters/LibraryHall/Scenes/LibraryHall_DynamicNavigation.asset";
 
@@ -54,7 +66,7 @@ public static class Room01Build
         AssetDatabase.SaveAssets();
     }
 
-    static string Build(BuildTarget target, string filename, string folder = "Room01")
+    static string Build(BuildTarget target, string filename, string folder = "Room01", BuildOptions options = BuildOptions.None)
     {
         if(!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone,target))
             throw new InvalidOperationException("Unity platform support is not installed for "+target);
@@ -67,7 +79,7 @@ public static class Room01Build
             DemoChapterRun.CryptPath,
             DemoChapterRun.ChapelPath,
             DemoChapterRun.FinalePath
-        },output,target,BuildOptions.None);
+        },output,target,options);
         if(result.summary.result!=BuildResult.Succeeded)
             throw new InvalidOperationException("Room 01 build failed: "+result.summary.result);
         UnityEngine.Debug.Log("ROOM01 BUILD PASS "+result.summary.totalSize+" bytes");

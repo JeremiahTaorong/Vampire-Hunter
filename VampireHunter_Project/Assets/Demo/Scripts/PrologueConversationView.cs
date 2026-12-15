@@ -12,6 +12,15 @@ public partial class PrologueNarrative
     DemoMovement Movement => cachedMovement ? cachedMovement : (cachedMovement = GetComponent<DemoMovement>());
     VillagerGesture witnessGesture;
     bool conversationOpen;
+    AudioSource testimony;
+    void VoiceLine(int cue)
+    {
+        if(!testimony) testimony=VampireHunter.Finale.ThroneRoomVoice.MakeSource(transform,"Witness conversation");
+        testimony.Stop();
+        testimony.clip=Resources.Load<AudioClip>("Spoken/Case"+cue);
+        testimony.volume=.94f;
+        if(testimony.clip){ChapterScore.Speaking(testimony);testimony.Play();}
+    }
 
     static readonly string[] TopicLabels =
     {
@@ -23,6 +32,7 @@ public partial class PrologueNarrative
     void BeginConversation(DemoInteractable witness)
     {
         conversationOpen = true;
+        VoiceLine(heard[0] && heard[1] && heard[2]?25:24);
         witnessGesture = witness ? witness.GetComponentInChildren<VillagerGesture>() : FindObjectOfType<VillagerGesture>();
         var movement = GetComponent<DemoMovement>();
         if (witnessGesture && movement.UsesOrbitControls &&
@@ -37,6 +47,7 @@ public partial class PrologueNarrative
     void EndConversation()
     {
         conversationOpen = false;
+        if(testimony)testimony.Stop();
         if (conversationCamera) conversationCamera.EndConversationShot();
         if (witnessGesture) witnessGesture.EndConversation();
         conversationCamera = null;
@@ -66,6 +77,9 @@ public partial class PrologueNarrative
     void FrameSpeaker()
     {
         if (topic < 0) return;
+        int cue=topic*6+line;
+        if(topic==2 && line>=4)cue=line<7?16+(line-4)*2+(emblemAtConversation?0:1):22+line-7;
+        VoiceLine(cue);
         if (conversationCamera)
             conversationCamera.ShowConversationSpeaker(words[topic][line].StartsWith("You|", System.StringComparison.Ordinal));
         if (topic == 1 && line == 1 && witnessGesture) witnessGesture.PointToCastle(false);
@@ -74,6 +88,8 @@ public partial class PrologueNarrative
     void ReturnToTopics()
     {
         topic = -1;
+        if(testimony)testimony.Stop();
+        if(heard[0] && heard[1] && heard[2])VoiceLine(25);
         if (conversationCamera) conversationCamera.ShowConversationSpeaker(false);
     }
     float obtainedAt=-100;

@@ -73,6 +73,7 @@ namespace VampireHunter.Crypt
             if(delta.magnitude<=2.1f)
             {
                 agent.isStopped=true; attacking=true;attackAt=Time.time+.9f;AttackState="Heavy strike";
+                CombatPresence.Threat(transform,true);
                 chapter.GetComponent<CryptSoundscape>()?.PlayAt("heavyWindup",transform.position+Vector3.up);
                 HeavyOrigin=transform.position;HeavyDirection=delta.sqrMagnitude>.001f?delta.normalized:transform.forward;
                 transform.rotation=Quaternion.LookRotation(HeavyDirection);
@@ -129,7 +130,11 @@ namespace VampireHunter.Crypt
         void Damage(int amount)
         {
             int before=body.Health;body.ApplyChapterDamage(amount);
-            if(body.Health<before)chapter.GetComponent<CryptSoundscape>()?.PlayAt(body.IsAlive?"guardianHurt":"guardianDeath",transform.position+Vector3.up);
+            if(body.Health<before)
+            {
+                CombatPresence.Hit(transform,player?player.transform:null,before-body.Health,amount>=20,!body.IsAlive,false);
+                chapter.GetComponent<CryptSoundscape>()?.PlayAt(body.IsAlive?"guardianHurt":"guardianDeath",transform.position+Vector3.up);
+            }
             if(!body.IsAlive)chapter.Cleared();
         }
     }

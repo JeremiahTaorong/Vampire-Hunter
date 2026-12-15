@@ -21,8 +21,10 @@ public sealed partial class Room06World : MonoBehaviour
     public static readonly Vector3 Vestry = new Vector3(24, 0, -3);
     public static readonly Vector3 CacheWest = new Vector3(-26, 0, 4);
     public static readonly Vector3 CacheSouth = new Vector3(6, 0, -40);
-    public static readonly Vector3 CureFragment = new Vector3(-6.2f, 0, 5.2f);
-    public static readonly Vector3 PurificationRelic = new Vector3(26, 0, 4);
+    // Keep both plinths entirely on the paving. The fallen shaft fills x -7.06..-5.90
+    // and the eastern tomb starts at x 25.70. These anchors also drive the map and E.
+    public static readonly Vector3 CureFragment = new Vector3(-5.08f, 0, 5.52f);
+    public static readonly Vector3 PurificationRelic = new Vector3(24, 0, 4.05f);
     public static readonly Vector3 SanctumEntrance = new Vector3(0, 0, 16.15f);
     public BoxCollider Seal { get; private set; }
     [SerializeField] Room06WorldPalette kit;
@@ -72,6 +74,7 @@ public sealed partial class Room06World : MonoBehaviour
         BuildHeritageDetails();
         BuildExpansion();
         ConfigureLighting();
+        BuildValley();
         BuildAtmosphere();
         foreach (var item in scenery.GetComponentsInChildren<Transform>(true))
             item.gameObject.hideFlags = scenery.hideFlags;
@@ -84,7 +87,7 @@ public sealed partial class Room06World : MonoBehaviour
         if (scenery) { scenery.SetActive(false); Release(scenery); }
         foreach (var obj in generated) if (obj) Release(obj);
         generated.Clear(); navigation.Clear(); targets.Clear(); lamps.Clear(); lampValues.Clear();
-        occluders.Clear();
+        occluders.Clear();votives.Clear();
         Seal = null; EncounterGate = null; scenery = null;
     }
     void Release(Object obj)
@@ -120,7 +123,7 @@ public sealed partial class Room06World : MonoBehaviour
         paving.SetTextureScale("_OcclusionMap",Vector2.one*.235f);
         paving.SetFloat("_BumpScale",.88f);
         paving.SetFloat("_Smoothness",.17f);
-        cloisterPaving=Shade(paving,"Damp paving of the lower cloister","6B7266");
+        cloisterPaving=Shade(paving,"Damp paving of the lower cloister","9DABAF");
         cathedralTrim=Shade(kit.cathedralStone ? kit.cathedralStone : kit.stone,"Carved cathedral limestone","BAB3A2");
         cathedralGlazing=Shade(kit.cathedralGlass ? kit.cathedralGlass : kit.plain,"Ancient leaded glass","C7B9A4");
         cathedralGlazing.EnableKeyword("_EMISSION");
@@ -253,7 +256,7 @@ public sealed partial class Room06World : MonoBehaviour
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.ExponentialSquared;
         RenderSettings.fogColor = new Color(.105f,.129f,.144f);
-        RenderSettings.fogDensity = .011f;
+        RenderSettings.fogDensity = .0078f;
         Lamp("Rose window • lunar reflection",new Vector3(0,4.6f,13.3f),new Color(.42f,.70f,1),4,10);
         Lamp("West lancet • refracted blue",new Vector3(-6,2,-7),new Color(.37f,.68f,1),2.7f,8);
         var cookie=GlassCookie();

@@ -12,7 +12,7 @@ using VampireCombatTest;
 internal sealed class Room06WardenVerification : MonoBehaviour
 {
     const string Armed = "Room06WardenVerification.Armed";
-    const string Result = "Evidence/room06-warden/playmode.txt";
+    static string Result => RunStorage.Isolated ? "Evidence/RC/warden.txt" : "Evidence/room06-warden/playmode.txt";
     static readonly MethodInfo BeginAttack = typeof(Room06EliteBrain).GetMethod("BeginAttack", BindingFlags.Instance | BindingFlags.NonPublic);
     static readonly FieldInfo ParryUntil = typeof(Room06Motion).GetField("parryUntil", BindingFlags.Instance | BindingFlags.NonPublic);
     int passed, failed;
@@ -57,7 +57,7 @@ internal sealed class Room06WardenVerification : MonoBehaviour
         {
             string runDirectory = Path.GetDirectoryName(testDirectory);
             if (Directory.Exists(runDirectory)) Directory.Delete(runDirectory, true);
-            string runFile = Path.Combine(Application.persistentDataPath, runSlot + ".json");
+            string runFile = Path.Combine(RunStorage.Root, runSlot + ".json");
             if (File.Exists(runFile)) File.Delete(runFile);
         }
     }
@@ -70,7 +70,8 @@ internal sealed class Room06WardenVerification : MonoBehaviour
     void Finish()
     {
         File.AppendAllText(Result, "RESULT " + passed + " passed / " + failed + " failed\n");
-        EditorApplication.ExitPlaymode();
+        if (Application.isBatchMode) EditorApplication.Exit(failed == 0 ? 0 : 1);
+        else EditorApplication.ExitPlaymode();
     }
 
     IEnumerator Verify()
@@ -79,7 +80,15 @@ internal sealed class Room06WardenVerification : MonoBehaviour
         var chapter = FindObjectOfType<Room06Chapter>();
         if (!Check(chapter && chapter.Hunter && chapter.Combat && chapter.Story, "formal chapel initializes"))
         { Finish(); yield break; }
-        for (int i = 0; i < 4 && chapter.Story.IsModal; i++) { chapter.Choose(0); yield return null; }
+        float arrivalDeadline = Time.realtimeSinceStartup + 30;
+        while (Time.realtimeSinceStartup < arrivalDeadline &&
+            (chapter.Overlay || !chapter.Story.State.arrivalSeen || CinematicChapterReveal.IsPlaying))
+        {
+            if (chapter.Story.IsModal && !CinematicChapterReveal.BlocksInput) chapter.Choose(0);
+            yield return null;
+        }
+        if (!Check(chapter.Story.State.arrivalSeen && !chapter.Overlay, "chapel arrival has released input"))
+        { Finish(); yield break; }
         var combat = chapter.Combat;
         var story = chapter.Story;
         var motion = combat.Motion;

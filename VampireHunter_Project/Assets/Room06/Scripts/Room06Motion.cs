@@ -201,7 +201,7 @@ public sealed partial class Room06Motion : MonoBehaviour
                 ChapterStory.State.committedC = unified.committedC;
                 UnifiedGameState.SaveCurrent();
                 ChapterStory.Save();
-                ChapterStory.Notify(Room06Localization.Pick("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+                ChapterStory.Notify(unified.AshReceipt(reduced));
             }
             else ChapterStory.Notify(Room06Localization.Pick(en, zh));
         }

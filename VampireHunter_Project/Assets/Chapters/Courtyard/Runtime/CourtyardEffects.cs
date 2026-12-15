@@ -3,36 +3,40 @@ using UnityEngine;
 
 public sealed class CourtyardEffects : MonoBehaviour
 {
-    AudioSource sound, ambience, score;
-    AudioClip step, hit, guard, clash, warning, death, holy;
+    AudioSource sound, ambience;
+    AudioClip hit, guard, clash, warning, death, holy;
     Material stone, water, spray, veil;
     Mesh cliffMesh;
     DemoMovement movement;
-    Vector3 lastStep;
-    float nextStep;
+    readonly FootContacts contacts=new FootContacts();
+    float enclosure;
+    int stride;
+    AudioSource earlyReflection;
     bool dodging;
     bool fighting, audioPaused;
     CourtyardChapter chapter;
-    ParticleSystem waterfall;
+    ParticleSystem waterfall, impacts;
+    readonly AudioSource[] pointSounds = new AudioSource[8];
+    int nextSound;
     readonly System.Collections.Generic.List<AudioClip> clips = new System.Collections.Generic.List<AudioClip>();
 
     public void Initialize(CourtyardChapter owner)
     {
         chapter = owner;
+        gameObject.AddComponent<FootfallSampler>().Sample=SampleFootfalls;
         movement = GetComponent<DemoMovement>();
-        lastStep = transform.position;
         sound = gameObject.AddComponent<AudioSource>();
         sound.playOnAwake = false;
+        earlyReflection = gameObject.AddComponent<AudioSource>();
+        earlyReflection.playOnAwake = false;
+        earlyReflection.volume = .047f;
+        earlyReflection.pitch = .79f;
         ambience = gameObject.AddComponent<AudioSource>();
-        score = gameObject.AddComponent<AudioSource>();
-        ambience.playOnAwake = score.playOnAwake = false;
-        ambience.spatialBlend = score.spatialBlend = sound.spatialBlend = 0;
-        ambience.loop = score.loop = true;
+        ambience.playOnAwake = false;
+        ambience.spatialBlend = sound.spatialBlend = 0;
+        ambience.loop = true;
         ambience.volume = .23f;
-        score.volume = .12f;
         ambience.clip = Synthesize("Courtyard wind",4.8f,36,.88f,true);
-        score.clip = Synthesize("Courtyard score",8,55,.08f,true);
-        step = Synthesize("Stone footstep",.13f,83,.82f,false);
         hit = Synthesize("Blade impact",.23f,89,.65f,false);
         guard = Synthesize("Dodge rush",.29f,223,.72f,false);
         clash = Synthesize("Guard blade clash",.26f,628,.43f,false);
@@ -40,7 +44,6 @@ public sealed class CourtyardEffects : MonoBehaviour
         death = Synthesize("Enemy collapse",.47f,39,.57f,false);
         holy = Synthesize("Holy water",.69f,330,.23f,false);
         ambience.Play();
-        score.Play();
         owner.PlayerHealth.Damaged += PlayerHit;
         if (!owner.GetComponent<VampireCombatTest.FormalCombat>())
         {
@@ -100,11 +103,14 @@ public sealed class CourtyardEffects : MonoBehaviour
         bool pause = Time.timeScale == 0;
         if(pause!=audioPaused) {
             audioPaused=pause;
-            if(pause) {ambience.Pause();score.Pause();}
-            else {ambience.UnPause();score.UnPause();}
+            if(pause) {ambience.Pause();earlyReflection.Stop();}
+            else {ambience.UnPause();}
         }
         if(pause)return;
-        score.volume = Mathf.MoveTowards(score.volume, chapter.CombatActive ? .24f : .12f, Time.deltaTime*.12f);
+        bool inside = chapter.libraryConnection && chapter.libraryConnection.ContainsHallPosition(transform.position);
+        enclosure = Mathf.MoveTowards(enclosure, inside ? 1 : 0, Time.deltaTime * .65f);
+        ambience.volume = Mathf.Lerp(.23f,.063f,enclosure);
+        ambience.pitch = Mathf.Lerp(1f,.78f,enclosure);
         if (dodging != movement.IsDodging) {
             dodging = movement.IsDodging;
             if(dodging) {
@@ -112,16 +118,22 @@ public sealed class CourtyardEffects : MonoBehaviour
                 Burst(transform.position + Vector3.up*.1f, new Color(.69f,.72f,.79f), 9,.5f);
             }
         }
-        if (Vector3.Distance(lastStep,transform.position) > .93f && Time.time >= nextStep) {
-            lastStep = transform.position;
-            nextStep = Time.time+.18f;
-            if(!dodging) sound.PlayOneShot(step,.24f);
-        }
         if(chapter.CombatActive && !fighting)
             chapter.GetComponent<CourtyardPresentation>().Notify("Blood Thrall  ·  Click to strike. Dodge incoming blows with Space.",
                 "血仆 · 点击攻击，按空格躲避反击。", 5);
         fighting = chapter.CombatActive;
 
+    }
+
+    void SampleFootfalls()
+    {
+        if(!this || !isActiveAndEnabled)return;
+        if(!movement || !chapter || !movement.Combat)return;
+        if(!contacts.Tick(transform,movement.Combat.Hunter,!dodging && !CinematicChapterReveal.IsPlaying))return;
+        var clip=contacts.Sample(false);
+        if(!clip)return;
+        sound.PlayOneShot(clip,(++stride & 1)==0 ? .34f : .31f);
+        if(enclosure>.5f){ earlyReflection.clip=clip; earlyReflection.PlayDelayed(.052f); }
     }
 
     AudioClip Synthesize(string name,float seconds,float pitch,float noise,bool loop)
@@ -133,7 +145,7 @@ public sealed class CourtyardEffects : MonoBehaviour
 
     public void Attack(Vector3 point)
     {
-        AudioSource.PlayClipAtPoint(warning,point,.4f);
+        PlayAt(warning,point,.4f);
     }
 
     void PlayerHit()
@@ -151,40 +163,64 @@ public sealed class CourtyardEffects : MonoBehaviour
 
     public void EnemyHit(Vector3 point, bool lethal)
     {
-        AudioSource.PlayClipAtPoint(lethal ? death : hit,point,.56f);
+        PlayAt(lethal ? death : hit,point,.56f);
         Burst(point+Vector3.up*.8f,new Color(.52f,.024f,.036f),lethal ? 32 : 14,lethal ? 1.1f : .63f);
     }
 
     public void HolyImpact(Vector3 point)
     {
-        AudioSource.PlayClipAtPoint(holy,point,.60f);
+        PlayAt(holy,point,.60f);
         Burst(point+Vector3.up*.12f,new Color(1,.76f,.31f),48,1.0f);
+    }
+
+    // Reuse spatial voices without moving an earlier impact when a second enemy strikes.
+    void PlayAt(AudioClip clip, Vector3 point, float volume)
+    {
+        int index = nextSound++ % pointSounds.Length;
+        AudioSource voice = pointSounds[index];
+        if (!voice)
+        {
+            voice = new GameObject("Courtyard impact audio").AddComponent<AudioSource>();
+            voice.playOnAwake = false;
+            voice.spatialBlend = 1f;
+            voice.dopplerLevel = 0f;
+            pointSounds[index] = voice;
+        }
+        voice.Stop();
+        voice.transform.position = point;
+        voice.clip = clip;
+        voice.volume = volume;
+        voice.Play();
     }
 
     void Burst(Vector3 point, Color color, int count, float lifetime)
     {
-        if(!spray) spray=ParticleMaterial();
-        var fx = new GameObject("Room 01 impact");
-        fx.transform.position = point;
-        var particles = fx.AddComponent<ParticleSystem>();
-        particles.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
-        var main = particles.main;
-        main.loop=false;
-        main.startColor=color;
-        main.startLifetime=new ParticleSystem.MinMaxCurve(lifetime*.45f,lifetime);
-        main.startSize=new ParticleSystem.MinMaxCurve(.034f,.105f);
-        main.startSpeed=new ParticleSystem.MinMaxCurve(1.2f,4.5f);
-        main.gravityModifier=.9f;
-        var emission=particles.emission;
-        emission.enabled=false;
-        var shape=particles.shape;
-        shape.shapeType=ParticleSystemShapeType.Hemisphere;
-        shape.radius=.16f;
-        fx.transform.rotation=Quaternion.Euler(-90,0,0);
-        if(spray)particles.GetComponent<ParticleSystemRenderer>().sharedMaterial=spray;
-        particles.Play();
-        particles.Emit(count);
-        Destroy(fx,lifetime+.2f);
+        if (!impacts)
+        {
+            if (!spray) spray = ParticleMaterial();
+            impacts = new GameObject("Courtyard impacts").AddComponent<ParticleSystem>();
+            impacts.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            impacts.transform.rotation = Quaternion.Euler(-90,0,0);
+            var setup = impacts.main;
+            setup.simulationSpace = ParticleSystemSimulationSpace.World;
+            setup.loop = false;
+            setup.maxParticles = 384;
+            setup.startSize = new ParticleSystem.MinMaxCurve(.034f,.105f);
+            setup.startSpeed = new ParticleSystem.MinMaxCurve(1.2f,4.5f);
+            setup.gravityModifier = .9f;
+            var emission = impacts.emission;
+            emission.enabled = false;
+            var shape = impacts.shape;
+            shape.shapeType = ParticleSystemShapeType.Hemisphere;
+            shape.radius = .16f;
+            if (spray) impacts.GetComponent<ParticleSystemRenderer>().sharedMaterial = spray;
+        }
+        impacts.transform.position = point;
+        var main = impacts.main;
+        main.startColor = color;
+        main.startLifetime = new ParticleSystem.MinMaxCurve(lifetime*.45f,lifetime);
+        if (!impacts.isPlaying) impacts.Play();
+        impacts.Emit(count);
     }
 
     Material ParticleMaterial()
@@ -363,6 +399,8 @@ public sealed class CourtyardEffects : MonoBehaviour
     void OnDestroy()
     {
         if(chapter && chapter.PlayerHealth) chapter.PlayerHealth.Damaged -= PlayerHit;
+        if (impacts) Destroy(impacts.gameObject);
+        foreach (var voice in pointSounds) if (voice) Destroy(voice.gameObject);
         foreach(var clip in clips) Destroy(clip);
         Destroy(stone); Destroy(water); Destroy(spray); Destroy(veil); Destroy(cliffMesh);
     }

@@ -38,7 +38,7 @@ static class CourtyardInvestigationVerification
             SessionState.EraseBool(Pending);
             CourtyardSave.Slot = "courtyard-investigation-qa-" + DateTime.UtcNow.Ticks;
             passed = failed = 0;
-            deadline = EditorApplication.timeSinceStartup + 180;
+            deadline = EditorApplication.timeSinceStartup + 380;
             Steps.Push(Verify());
             EditorApplication.update += Tick;
         }
@@ -75,7 +75,8 @@ static class CourtyardInvestigationVerification
         EditorApplication.update -= Tick;
         Steps.Clear();
         Debug.Log($"COURTYARD QA FINAL {passed} passed / {failed} failed");
-        EditorApplication.ExitPlaymode();
+        if (Application.isBatchMode) EditorApplication.Exit(failed==0?0:1);
+        else EditorApplication.ExitPlaymode();
     }
 
     static void Check(bool condition, string label)
@@ -93,6 +94,7 @@ static class CourtyardInvestigationVerification
     {
         yield return null;
         yield return null;
+        while (CinematicChapterReveal.IsPlaying || CinematicChapterReveal.BlocksInput) yield return null;
         var link = Find<CourtyardRegionLink>();
         var flow = Find<DemoPrologueFlow>();
         var prologueCombat = flow.GetComponent<FormalCombat>();
@@ -107,6 +109,16 @@ static class CourtyardInvestigationVerification
             zombieActor.attacks.Length > 0,
             "forest encounter activates the zombie motion library and attacks");
         var hero = prologueCombat.Hunter;
+        // The forest starts outside the threat radius. Put the player on the encounter path first.
+        if (!prologueCombat.Arena.InCombat)
+        {
+            var approach = Vector3.MoveTowards(zombieActor.transform.position, hero.transform.position, 8f);
+            if (!NavMesh.SamplePosition(approach, out var near, 9f, NavMesh.AllAreas) ||
+                !flow.GetComponent<NavMeshAgent>().Warp(near.position))
+                throw new InvalidOperationException("Could not reach the forest encounter for the stamina check.");
+            yield return null;
+        }
+        Check(prologueCombat.Arena.InCombat, "forest stamina test has a live threat within 22 m");
         var forward = flow.transform.forward;
         hero.moveInput = forward;
         Check(hero.Request(CombatCommand.Roll) && hero.State == CombatState.Roll &&
@@ -116,8 +128,8 @@ static class CourtyardInvestigationVerification
             "checkpoint retry resets player combat state and stamina");
         prologueZombie.TakeDamage(prologueZombie.maxHealth);
         Check(!prologueZombie.IsAlive && zombieActor.State == CombatState.Dead &&
-            flow.Current == DemoPrologueFlow.Stage.MentorClue && flow.mentorClue.activeSelf,
-            "zombie death animation unlocks the actual mentor clue");
+            flow.Current == DemoPrologueFlow.Stage.MentorClue && !flow.mentorClue.activeInHierarchy,
+            "zombie death enables the castle reveal while the old clue object stays hidden");
         flow.FinishMentorStory();
         Check(flow.Current == DemoPrologueFlow.Stage.Complete, "formal prologue reaches its gate after defeating the zombie");
         var save = CourtyardSave.Read();
@@ -137,6 +149,7 @@ static class CourtyardInvestigationVerification
             Vector3.Distance(chapter.transform.position, chapter.spawn.position) < 4f,
             "prologue arrives at the west gate of the formal courtyard");
         var savedSlot = CourtyardSave.Slot;
+        while (CinematicChapterReveal.BlocksInput || CinematicChapterReveal.IsPlaying) yield return null;
         yield return ClearFormalEncounter(chapter);
         if (failed != 0) yield break;
         yield return Investigate(chapter, true);
@@ -175,6 +188,18 @@ static class CourtyardInvestigationVerification
             "the physical double door stays closed after deduction");
         if (!chapter.Interact(CourtyardInteraction.Kind.LibraryDoor))
             throw new InvalidOperationException("The nearby E interaction could not open the double door.");
+        // The facade now animates both leaves over 1.6 s. Verify the transition and final state.
+        float doorDeadline = Time.realtimeSinceStartup + 5f;
+        bool moving = false;
+        while (Time.realtimeSinceStartup < doorDeadline)
+        {
+            float left = Quaternion.Angle(facade.leftLeaf.localRotation, Quaternion.identity);
+            float right = Quaternion.Angle(facade.rightLeaf.localRotation, Quaternion.identity);
+            if (left > 95.9f && right > 95.9f) break;
+            if (left > 1f && left < 94f && right > 1f && right < 94f) moving = true;
+            yield return null;
+        }
+        Check(moving, "both leaves pass through intermediate positions before opening");
         Check(!facade.lockedBarrier.enabled && DoorLamps(true) &&
             Quaternion.Angle(facade.leftLeaf.localRotation, Quaternion.identity) > 90f &&
             Quaternion.Angle(facade.rightLeaf.localRotation, Quaternion.identity) > 90f,
@@ -324,9 +349,10 @@ static class CourtyardInvestigationVerification
     {
         // Exercise the action used by the pause menu, then restore the user's preference.
         const string preference = "Demo.LatestCourtyardRun";
-        bool hadPreference = PlayerPrefs.HasKey(preference);
-        string previous = PlayerPrefs.GetString(preference);
+        bool hadPreference = !RunStorage.Isolated && PlayerPrefs.HasKey(preference);
+        string previous = hadPreference ? PlayerPrefs.GetString(preference) : null;
         string activeSlot = CourtyardSave.Slot;
+        string previousQA = RunStorage.Latest;
         try
         {
             CourtyardSave.Slot = resumeSlot;
@@ -338,9 +364,13 @@ static class CourtyardInvestigationVerification
         }
         finally
         {
-            if (hadPreference) PlayerPrefs.SetString(preference, previous);
-            else PlayerPrefs.DeleteKey(preference);
-            PlayerPrefs.Save();
+            if (RunStorage.Isolated) RunStorage.Latest = previousQA;
+            else
+            {
+                if (hadPreference) PlayerPrefs.SetString(preference, previous);
+                else PlayerPrefs.DeleteKey(preference);
+                PlayerPrefs.Save();
+            }
         }
     }
 
@@ -451,9 +481,9 @@ static class CourtyardInvestigationVerification
         follow.enabled = false;
         camera.transform.SetPositionAndRotation(position, Quaternion.LookRotation(point-position));
         yield return null;
-        string directory = Path.Combine(Application.dataPath, "..", "Evidence", "formal-combat-20261203");
+        string directory = Path.Combine(Application.dataPath, "..", "Evidence", RunStorage.Isolated ? "RC/investigation" : "formal-combat-20261203");
         Directory.CreateDirectory(directory);
-        ScreenCapture.CaptureScreenshot(Path.Combine(directory,name+".png"));
+        SceneViewEvidence.Save(Path.Combine(directory,name+".png"));
         yield return null;
         yield return null;
         camera.transform.SetPositionAndRotation(oldPosition,oldRotation);

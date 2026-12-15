@@ -2,7 +2,8 @@ Shader "Vampire Hunter/Vista Sky"
 {
     Properties
     {
-        _MoonDirection("Moon direction", Vector) = (1,.33,.20,0)
+        _MoonDirection("Moon direction", Vector) = (1,.092,-.082,0)
+        _NightClouds("Silver cloud bank", 2D) = "grey" {}
     }
     SubShader
     {
@@ -14,6 +15,8 @@ Shader "Vampire Hunter/Vista Sky"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            TEXTURE2D(_NightClouds);
+            SAMPLER(sampler_NightClouds);
             float4 _MoonDirection;
             struct Attributes { float4 positionOS : POSITION; };
             struct Interpolators { float4 positionCS : SV_POSITION; float3 directionOS : TEXCOORD0; };
@@ -24,33 +27,32 @@ Shader "Vampire Hunter/Vista Sky"
                 output.directionOS = input.positionOS.xyz;
                 return output;
             }
-            float Hash(float2 p) { return frac(sin(dot(p,float2(127.1,311.7)))*43758.5453); }
-            float Noise(float2 p)
-            {
-                float2 i = floor(p);
-                float2 f = frac(p);
-                f = f * f * (3.0 - 2.0 * f);
-                return lerp(lerp(Hash(i), Hash(i+float2(1,0)), f.x),
-                            lerp(Hash(i+float2(0,1)), Hash(i+1), f.x), f.y);
-            }
+            // Keep a single moon fixed to the landscape as the view sweeps the real castle.
+            // Only the upper clouds and the distant mountain band are used from the painting.
             half4 Frag(Interpolators input) : SV_Target
             {
-                float3 dir = normalize(input.directionOS);
-                float height = saturate(dir.y);
-                float3 moonDir = normalize(_MoonDirection.xyz);
-                float moon = distance(dir, moonDir);
-                half3 color = lerp(half3(.067,.093,.129),half3(.012,.019,.040),pow(height,.64));
-                color += half3(.085,.086,.083) * exp(-moon*9.0);
-                float2 sheet = dir.xz / max(.12, dir.y + .22);
-                float2 flow = float2(sheet.x * 2.6 + 7.0, sheet.y * 5.5 - 2.0);
-                float density = Noise(flow)*.61 + Noise(flow*2.23)*.27 + Noise(flow*5.4)*.12;
-                float clouds = smoothstep(.39,.71,density) * smoothstep(-.03,.12,dir.y);
-                float silver = smoothstep(.28,.60,density-Noise(flow+float2(.10,.20))*.24);
-                float disc = 1.0 - smoothstep(.015,.017,moon);
-                color += half3(.63,.67,.63) * disc * (.77 + .23 * Noise(sheet * 162.0));
-                color = lerp(color, half3(.026,.038,.061)+half3(.067,.077,.089)*silver,
-                             min(.89,clouds*.88));
-                return half4(color,1);
+                float3 d = normalize(input.directionOS);
+                float3 moon = normalize(_MoonDirection.xyz);
+                float yaw = atan2(d.x * moon.z - d.z * moon.x, d.x * moon.x + d.z * moon.z);
+                float elevation = asin(clamp(d.y,-1.,1.));
+                float angle = elevation - asin(moon.y);
+                float x = .291 + yaw * .376;
+                float y = .802 + .668 * angle;
+                float edge = smoothstep(.007,.089,x) * (1.-smoothstep(.904,.992,x));
+                float2 upper = float2(clamp(x,.005,.995),clamp(y,.733,.992));
+                float2 side = float2(.779+.184*d.z,clamp(y,.633,.992));
+                half3 cloud = SAMPLE_TEXTURE2D(_NightClouds,sampler_NightClouds,upper).rgb;
+                half3 flank = SAMPLE_TEXTURE2D(_NightClouds,sampler_NightClouds,side).rgb;
+                half3 silver = lerp(flank,cloud,edge);
+                float3 night = lerp(silver * 1.08, half3(.004,.008,.022),smoothstep(.247,.41,elevation));
+                // A second layer fills the horizon below the playable mountain.
+                float2 ridges = float2(.69+d.z*.146,clamp(.544 + elevation*.72,.493,.72));
+                half3 mountain = SAMPLE_TEXTURE2D(_NightClouds,sampler_NightClouds,ridges).rgb;
+                float3 horizon = lerp(mountain,half3(.036,.061,.094),(1.-smoothstep(-.11,-.022,elevation))*.82);
+                night = lerp(horizon,night,smoothstep(-.012,.046,elevation));
+                float falloff = distance(d,moon);
+                night += half3(.066,.082,.101) * exp(-falloff*10.5);
+                return half4(night,1);
             }
             ENDHLSL
         }

@@ -45,6 +45,7 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     bool finished, captureRegistered, capturedFrame;
     bool isPrologue = true;
     bool useExistingShot;
+    DemoPresentation timeline;
     string title = "THE VANISHING", subtitle = "PROLOGUE";
     Action onFinished;
     CourtyardChapter courtyard;
@@ -87,11 +88,12 @@ public sealed class CinematicChapterReveal : MonoBehaviour
     }
 
     // Chapters with their own entrance camera can use the same title and live blur.
-    internal static CinematicChapterReveal BeginOverScene(GameObject owner, string title, string subtitle)
+    internal static CinematicChapterReveal BeginOverScene(GameObject owner, string title, string subtitle, DemoPresentation timeline = null)
     {
         var reveal = owner.AddComponent<CinematicChapterReveal>();
         reveal.isPrologue = false;
         reveal.useExistingShot = true;
+        reveal.timeline = timeline;
         reveal.title = title;
         reveal.subtitle = subtitle;
         Active = reveal;
@@ -141,17 +143,23 @@ public sealed class CinematicChapterReveal : MonoBehaviour
                 else if (courtyard) { title = "荒废庭院"; subtitle = "第一章"; }
                 else if (title == "THE LIBRARY") { title = "藏书大厅"; subtitle = "第二章"; }
             }
-            font = CourtyardText.ChineseFont;
+            // Keep oversized chapter glyphs out of the shared menu/HUD atlas.
+            font = Resources.Load<Font>("ChapterReveal/VigilChapter");
+            if (!font || !System.Array.TrueForAll((title + subtitle).ToCharArray(), c => font.HasCharacter(c)))
+                font = CourtyardText.ChineseFont;
         }
         else font=Resources.Load<Font>("ChapterReveal/BebasNeue-Regular");
-        if(!font){Debug.LogError("Chapter reveal requires bundled Bebas Neue font.");Finish();yield break;}
+        if(!font){Debug.LogError("Chapter reveal font unavailable.");Finish();yield break;}
         if (!useExistingShot) SetupCinematicCamera();
         root=new GameObject("Cinematic Chapter Reveal",typeof(RectTransform),typeof(Canvas),typeof(CanvasScaler),typeof(GraphicRaycaster));canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.ScreenSpaceOverlay;canvas.sortingOrder=30000;
         var scaler=root.GetComponent<CanvasScaler>();scaler.uiScaleMode=CanvasScaler.ScaleMode.ScaleWithScreenSize;scaler.referenceResolution=new Vector2(1920,1080);scaler.matchWidthOrHeight=.5f;
         blurImage=Image("Live scene blur",root.transform);Full(blurImage.rectTransform);blurImage.raycastTarget=true;
         shade=Image("Twenty-five percent black veil",root.transform);Full(shade.rectTransform);shade.color=Color.clear;
         var titleRoot=new GameObject("Titles / CanvasGroup",typeof(RectTransform),typeof(CanvasGroup));titleRoot.transform.SetParent(root.transform,false);Full((RectTransform)titleRoot.transform);titles=titleRoot.GetComponent<CanvasGroup>();titles.alpha=0;titles.blocksRaycasts=false;
-        var head=new GameObject("Tracked chapter title",typeof(RectTransform));head.transform.SetParent(titleRoot.transform,false);headline=(RectTransform)head.transform;headline.anchorMin=new Vector2(.06f,.36f);headline.anchorMax=new Vector2(.94f,.64f);headline.offsetMin=headline.offsetMax=Vector2.zero;
+        var head=new GameObject("Tracked chapter title",typeof(RectTransform));head.transform.SetParent(titleRoot.transform,false);headline=(RectTransform)head.transform;
+        headline.anchorMin=new Vector2(.19f,.425f);
+        headline.anchorMax=new Vector2(.81f,.575f);
+        headline.offsetMin=headline.offsetMax=Vector2.zero;
         Canvas.ForceUpdateCanvases();LayoutLetters();
         AddSubtitle(titleRoot.transform);
         var inspection=FindObjectOfType<EvidenceInspection>();
@@ -163,25 +171,55 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             CameraCaptureBridge.AddCaptureAction(sceneCamera, CaptureBlur);
             captureRegistered = true;
         }
-        var clip=Resources.Load<AudioClip>("ChapterReveal/PrologueAmbience");if(clip){audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=clip;audioSource.volume=.22f;audioSource.spatialBlend=0;audioSource.playOnAwake=false;audioSource.Play();}
+        var clip=timeline ? null : Resources.Load<AudioClip>("ChapterReveal/PrologueAmbience");if(clip){audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=clip;audioSource.volume=.22f;audioSource.spatialBlend=0;audioSource.playOnAwake=false;audioSource.Play();}
     }
     static RawImage Image(string name,Transform parent){var go=new GameObject(name,typeof(RectTransform),typeof(RawImage));go.transform.SetParent(parent,false);return go.GetComponent<RawImage>();}
     static void Full(RectTransform rect){rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=rect.offsetMax=Vector2.zero;}
     void LayoutLetters()
     {
         foreach(Transform child in headline)Destroy(child.gameObject);
-        int size=Mathf.RoundToInt(((RectTransform)root.transform).rect.height*.27f);
-        font.RequestCharactersInTexture(title,size,FontStyle.Normal);
-        float natural=0;foreach(char c in title){font.GetCharacterInfo(c,out var info,size);natural+=info.advance;}
-        if (natural > headline.rect.width * .91f)
+        // uGUI multiplies dynamic font sizes by canvas.scaleFactor. Keep the
+        // raster size bounded even during the initial Retina layout and resize.
+        float pixels = Mathf.Max(1f, canvas.scaleFactor);
+        int size = Mathf.Clamp(Mathf.FloorToInt(192f / pixels), 1, 128);
+        float height = Mathf.Min(headline.rect.height * .90f, 275f);
+        font.RequestCharactersInTexture(title, size, FontStyle.Normal);
+        var widths = new float[title.Length];
+        float natural = 0;
+        for (int i = 0; i < title.Length; i++)
         {
-            size = Mathf.Max(1, Mathf.FloorToInt(size * headline.rect.width * .91f / natural));
-            font.RequestCharactersInTexture(title, size, FontStyle.Normal);
-            natural = 0;
-            foreach (char c in title) { font.GetCharacterInfo(c, out var info, size); natural += info.advance; }
+            font.GetCharacterInfo(title[i], out var info, size);
+            widths[i] = Mathf.Max(1, info.advance);
+            natural += widths[i];
         }
-        float spacing=(headline.rect.width-natural)/(title.Length-1),x=0;
-        foreach(char c in title){CharacterInfo info;font.GetCharacterInfo(c,out info,size);if(c!=' '){var go=new GameObject(c.ToString(),typeof(RectTransform),typeof(Text));go.transform.SetParent(headline,false);var label=go.GetComponent<Text>();label.font=font;label.fontSize=size;label.text=c.ToString();label.color=new Color32(232,222,208,255);label.alignment=TextAnchor.MiddleCenter;label.horizontalOverflow=HorizontalWrapMode.Overflow;label.verticalOverflow=VerticalWrapMode.Overflow;label.raycastTarget=false;var rect=(RectTransform)go.transform;rect.anchorMin=rect.anchorMax=new Vector2(0,.5f);rect.pivot=new Vector2(.5f,.5f);rect.sizeDelta=new Vector2(info.advance+30,headline.rect.height);rect.anchoredPosition=new Vector2(x+info.advance*.5f,0);}x+=info.advance+spacing;}
+        float zoom = Mathf.Min(height / size, headline.rect.width * .91f / Mathf.Max(1, natural));
+        float gap = (headline.rect.width - natural * zoom) / Mathf.Max(1, title.Length - 1);
+        float x = 0;
+        for (int i = 0; i < title.Length; i++)
+        {
+            float width = widths[i] * zoom;
+            if (title[i] != ' ')
+            {
+                var go = new GameObject(title[i].ToString(), typeof(RectTransform), typeof(Text));
+                go.transform.SetParent(headline, false);
+                var label = go.GetComponent<Text>();
+                label.font = font;
+                label.fontSize = size;
+                label.text = title[i].ToString();
+                label.color = new Color32(232,222,208,255);
+                label.alignment = TextAnchor.MiddleCenter;
+                label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                label.verticalOverflow = VerticalWrapMode.Overflow;
+                label.raycastTarget = false;
+                var rect = label.rectTransform;
+                rect.anchorMin = rect.anchorMax = new Vector2(0,.5f);
+                rect.sizeDelta = new Vector2(widths[i]+30, size*1.6f);
+                rect.localScale = Vector3.one * zoom;
+                rect.anchoredPosition = new Vector2(x + width*.5f,0);
+            }
+            x += width + gap;
+        }
+        Debug.Log($"Chapter title {title} font={font.name} raster={size*pixels:F0}");
         lastWidth=Screen.width;lastHeight=Screen.height;
     }
     void AddSubtitle(Transform parent)
@@ -216,7 +254,8 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         if(finished||!root)return;
         // The crypt requires an explicit resume after focus returns. Keep the title,
         // walk and completion callback frozen until that session pause is released.
-        bool suspended = cryptChapter && (cryptChapter.SessionBlocked || Time.timeScale <= 0f);
+        if (timeline && !timeline.IsPlaying) { Finish(); return; }
+        bool suspended = cryptChapter && (cryptChapter.SessionBlocked || (!timeline && Time.timeScale <= 0f));
         if (sessionSuspended != suspended)
         {
             sessionSuspended = suspended;
@@ -229,7 +268,12 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         }
         if (suspended) return;
         // Keep fades and the walk legible if the first rendered frames hitch during scene loading.
-        elapsed += Mathf.Min(Time.unscaledDeltaTime, .12f);
+        if(timeline)
+        {
+            // The chapter presentation owns pause, skip, and the unscaled clock.
+            elapsed = timeline.Progress * Duration / .38f;
+        }
+        else elapsed += Mathf.Min(Time.unscaledDeltaTime, .12f);
         if (!isPrologue && !DemoGameplayGate.InputBlocked && Input.GetKeyDown(KeyCode.Escape)) { Finish(); return; }
         if (elapsed >= Duration)
         {
@@ -249,7 +293,7 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         WalkOn(elapsed);
         if (hunter) UpdateGameplayCameraPose();
         ApplyCamera(elapsed);
-        titles.alpha=EvaluateTitleAlpha(elapsed);float strength=EvaluateBackground(elapsed);shade.color=new Color(0,0,0,.25f*strength);blurImage.color=new Color(1,1,1,strength);
+        titles.alpha=EvaluateTitleAlpha(elapsed);float strength=EvaluateBackground(elapsed)*(timeline?.60f:1f);shade.color=new Color(0,0,0,.25f*strength);blurImage.color=new Color(1,1,1,strength);
         if(lastWidth!=Screen.width||lastHeight!=Screen.height){Canvas.ForceUpdateCanvases();LayoutLetters();SetupRenderTextures();}
     }
     void PrepareWalk(DemoMovement movement)
@@ -290,6 +334,10 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             }
             if (found) break;
         }
+        // Follow the actual walkable aisle instead of turning into the south wall.
+        if (entranceHeading.HasValue && found && follow)
+            follow.RestoreConnectionView(Mathf.Atan2(walkDirection.x, walkDirection.z) * Mathf.Rad2Deg,
+                follow.ConnectionView.y, follow.MouseLookActive);
         hunter.StandForConversation(transform.position + walkDirection * 4f);
     }
 
@@ -384,6 +432,9 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             cameraBaseRotation = Quaternion.LookRotation((transform.position + Vector3.up * 1.3f) - cameraBasePosition, Vector3.up);
         }
         Vector3 side=Vector3.Cross(Vector3.up,forward);
+        // The entry shrine stands on the right of the courtyard approach.
+        if (gameObject.scene.name == CourtyardLibraryConnection.FormalScene && !entranceHeading.HasValue)
+            side = -side;
         Vector3 probe=transform.position+Vector3.up*1.15f-forward*.55f;
         Vector3 start=transform.position+Vector3.up*CameraStartHeight-forward*CameraStartDistance+side*CameraStartSide;
         Vector3 direction=(start-probe).normalized;float length=Vector3.Distance(probe,start),nearest=length;
@@ -392,6 +443,8 @@ public sealed class CinematicChapterReveal : MonoBehaviour
         if(nearest<length)start=probe+direction*Mathf.Max(.6f,nearest-.3f);
         Vector3 look=transform.position+Vector3.up*1.2f+forward*1.7f+side*.25f;
         cameraStartPosition=start;cameraStartRotation=Quaternion.LookRotation(look-start,Vector3.up);
+        reducedMotion = RunStorage.ReducedMotion;
+        if (reducedMotion) { cameraStartPosition = cameraBasePosition; cameraStartRotation = cameraBaseRotation; }
         cameraOverridden=true;CameraStartApplied=true;
         if(followCamera)followCamera.enabled=false;
         if(externalCameraRig)externalCameraRig.enabled=false;
@@ -413,10 +466,12 @@ public sealed class CinematicChapterReveal : MonoBehaviour
             cameraBaseRotation = Quaternion.LookRotation((transform.position + Vector3.up * 1.3f) - cameraBasePosition, Vector3.up);
         }
     }
+    bool reducedMotion;
     void ApplyCamera(float elapsed)
     {
         if(!cameraOverridden||!sceneCamera)return;
-        sceneCamera.transform.SetPositionAndRotation(EvaluateCameraPosition(elapsed),EvaluateCameraRotation(elapsed));
+        if (reducedMotion) sceneCamera.transform.SetPositionAndRotation(cameraBasePosition, cameraBaseRotation);
+        else sceneCamera.transform.SetPositionAndRotation(EvaluateCameraPosition(elapsed),EvaluateCameraRotation(elapsed));
     }
     void RestoreCamera()
     {

@@ -18,6 +18,19 @@ public partial class DemoCamera : MonoBehaviour
     float yaw, pitch, distance, boom, hallDistance;
     CourtyardLibraryConnection libraryConnection;
     Transform libraryCameraTarget;
+    Transform passagePlane, oppositePlane;
+    float passageHalfWidth, oppositeHalfWidth;
+    // Doorway art can be in front of a solid navigation boundary. Keep the
+    // live third-person camera on the room side without blocking travel or rays.
+    internal void SetPassagePlane(Transform gate,float halfWidth)
+    {
+        if (passagePlane && passagePlane!=gate)
+        {
+            oppositePlane=passagePlane;
+            oppositeHalfWidth=passageHalfWidth;
+        }
+        passagePlane=gate;passageHalfWidth=halfWidth;
+    }
     public float LibraryPullback => hallDistance;
     bool initialized, captured, pointerInside, resumeCaptureAfterBlock;
     Vector2 lastPointer;
@@ -69,9 +82,22 @@ public partial class DemoCamera : MonoBehaviour
             if (hit.IsChildOf(target) || hit.GetComponentInParent<DemoEnemy>() || hit.GetComponentInParent<VampireCombatTest.CombatFighter>()) continue;
             limit = Mathf.Min(limit, obstacles[i].distance - .10f);
         }
+        LimitAtDoor(passagePlane,passageHalfWidth,pivot,direction,ref limit);
+        LimitAtDoor(oppositePlane,oppositeHalfWidth,pivot,direction,ref limit);
         limit = Mathf.Max(.12f, limit);
         boom = boom <= 0f || limit < boom ? limit : Mathf.MoveTowards(boom, limit, Time.unscaledDeltaTime * 9f);
         position = pivot + direction * boom;
+    }
+
+    static void LimitAtDoor(Transform gate,float halfWidth,Vector3 pivot,Vector3 direction,ref float limit)
+    {
+        if(!gate)return;
+        float slope=Vector3.Dot(direction,gate.forward);
+        float near=Vector3.Dot(gate.position-pivot,gate.forward);
+        if(slope<=.001f || near<-.1f || near>=limit*slope+.56f)return;
+        float length=Mathf.Max(.12f,(near-.56f)/slope);
+        float lateral=Vector3.Dot(pivot+direction*length-gate.position,gate.right);
+        if(Mathf.Abs(lateral)<halfWidth+.65f)limit=Mathf.Min(limit,length);
     }
 
     void LateUpdate()
@@ -126,7 +152,7 @@ public partial class DemoCamera : MonoBehaviour
         }
         if (Input.GetKeyDown(KeyCode.Escape))
         {
-            ReleaseMouse(false);
+            ReleaseMouse(resumeCaptureAfterBlock || captured);
             return;
         }
         if (captured && !MouseLookActive && Time.unscaledTime > captureGraceUntil) ReleaseMouse(false);

@@ -11,13 +11,13 @@ public sealed class Room06Sound : MonoBehaviour
     Transform hunter;
     CombatFighter fighter;
     AudioClip[] footfalls;
-    Vector3 last;
-    float stride;
+    readonly FootContacts contacts=new FootContacts();
     int next, voice;
 
     public void Bind(Transform player, AudioClip[] clips)
     {
-        hunter=player; fighter=player.GetComponent<CombatFighter>(); footfalls=clips; last=player.position;
+        gameObject.AddComponent<FootfallSampler>().Sample=SampleFootfalls;
+        hunter=player; fighter=player.GetComponent<CombatFighter>(); footfalls=clips;
         ambience=gameObject.AddComponent<AudioSource>(); ui=gameObject.AddComponent<AudioSource>();
         ambience.playOnAwake=ui.playOnAwake=false;
         ambience.spatialBlend=ui.spatialBlend=0;
@@ -101,20 +101,19 @@ public sealed class Room06Sound : MonoBehaviour
     }
     public void PlayCombat(string kind,Vector3 position)
     {
+        if(fighter && (kind=="swing" || kind=="hit" || kind=="hurt")) return; // Animation and confirmed health deltas own these cues.
         if(!combatClips.TryGetValue(kind,out var clip))return;
         var source=voices[voice++%voices.Length];if(!source)return;
         source.transform.position=position+Vector3.up;
         source.pitch=Random.Range(.96f,1.04f);source.volume=kind=="swing"?.65f:.9f;
         source.clip=clip;source.Play();
     }
-    void Update()
+    void SampleFootfalls()
     {
-        if(!hunter||Time.timeScale<=0)return;
-        float travel=Vector3.Distance(last,hunter.position);last=hunter.position;
-        if(travel>.8f||travel<=.001f||(fighter&&fighter.State==CombatState.Roll)){stride=0;return;}
-        stride+=travel;
-        if(stride<1.6f||footfalls==null||footfalls.Length==0)return;
-        stride=0;var step=footfalls[next++%footfalls.Length];
+        if(!this || !isActiveAndEnabled)return;
+        if(!hunter || !fighter || footfalls==null || footfalls.Length==0)return;
+        if(!contacts.Tick(hunter,fighter,fighter.State==CombatState.Free || fighter.State==CombatState.Guard))return;
+        var step=footfalls[next++%footfalls.Length];
         if(step){var source=voices[voice++%voices.Length];source.transform.position=hunter.position;source.pitch=1;source.volume=.19f;source.clip=step;source.Play();}
     }
     void OnDestroy()

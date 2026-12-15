@@ -158,6 +158,7 @@ public static class CourtyardReferenceMatch
 
             // ---------- 4. chapel glowing window ----------
             var chapelWindow = BuildChapelWindow(windowGlow);
+            chapelWindow.SetActive(false);
             chapelWindow.transform.SetParent(art, false);
             chapelWindow.transform.localScale = Vector3.one * 1.6f;
             AddLight(art, new Vector3(33.5f, 3.4f, -5.4f), new Color(1f, .6f, .28f), 4f, 10f, "Chapel window light");

@@ -22,12 +22,12 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
     static readonly Vector3 TestCurePosition = new Vector3(-0.55f, 0.72f, 9.35f);
     static readonly Color Blood = new Color(1f, 0.12f, 0.20f);
 
-    readonly List<Renderer> hiddenExitRenderers = new List<Renderer>();
     readonly List<Material> materials = new List<Material>();
     ThroneRoomPresentation hunter, elias;
     Camera view;
     ThroneRoomCamera gameplayCamera;
-    Transform entry;
+    ThroneRoomEntryGate entry;
+    readonly List<Renderer> hiddenTerrace = new List<Renderer>();
     GameObject effects, dawnSet, vial, vialCap, dagger;
     GameObject[] shards;
     LineRenderer[] veins;
@@ -38,6 +38,7 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
     int spokenBeat;
     int sceneCullingMask;
     Light key, rim;
+    Material causeway;
     Route route;
     float startTime, elapsed;
     bool openedDawn, skipRequested, shotFinished;
@@ -61,7 +62,7 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
 
         gameplayCamera.enabled = false;
         sceneCullingMask = view.cullingMask;
-        entry = entryGate;
+        entry = entryGate ? entryGate.GetComponent<ThroneRoomEntryGate>() : null;
         route = outcome;
         effects = new GameObject("Ending cinematic set");
         effects.transform.SetParent(transform, false);
@@ -86,6 +87,7 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
 
     void FinishShot()
     {
+        RestoreTerrace();
         view.cullingMask = 0;
         effects.SetActive(false);
         shotFinished = true;
@@ -251,27 +253,49 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
         rim.intensity = route == Route.PermanentFallen ? Mathf.Lerp(1.25f, 2.45f, Ease(3.25f, 6.8f, elapsed)) : 1.28f;
     }
 
+    void RestoreTerrace()
+    {
+        if (!openedDawn) return;
+        if (entry) entry.ShowDawnExit(false);
+        foreach (var part in hiddenTerrace)
+            if (part) part.enabled = true;
+        hiddenTerrace.Clear();
+        openedDawn = false;
+    }
+
     void StageDawn()
     {
         if (!openedDawn)
         {
             openedDawn = true;
-            OpenExitForShot("Iron Portcullis");
-            OpenExitForShot("Entry Approach End Door");
+            if (entry)
+            {
+                entry.ShowDawnExit(true);
+                // Swap the short balcony for the outbound bridge only for this shot.
+                // The barrier and all gameplay colliders remain untouched.
+                if (entry.Terrace)
+                    foreach (var part in entry.Terrace.GetComponentsInChildren<Renderer>())
+                    {
+                        if (!part.enabled) continue;
+                        hiddenTerrace.Add(part);
+                        part.enabled = false;
+                    }
+            }
             dawnSet.SetActive(true);
         }
 
         float progress = Mathf.InverseLerp(7.2f, Duration, elapsed);
-        Vector3 position = new Vector3(0.2f, 0f, Mathf.Lerp(-19.8f, -24.45f, progress));
+        Vector3 position = new Vector3(.32f, 0f, Mathf.Lerp(-19.56f, -24.69f, progress));
         Place(hunter, position, position + Vector3.back, ThroneRoomPresentation.EndingPose.Standing);
-        key.transform.position = new Vector3(0.8f, 3.05f, -22.8f);
+        causeway.SetVector("_Hunter", position);
+        key.transform.position = position + new Vector3(-1.1f, 2.3f, 1.2f);
         key.color = new Color(1f, 0.75f, 0.49f);
-        key.intensity = 4.2f;
-        rim.transform.position = new Vector3(0f, 3.9f, -24.18f);
+        key.intensity = 1.92f;
+        rim.transform.position = position + new Vector3(-1.52f, 2.32f, -1.68f);
         rim.color = new Color(1f, 0.86f, 0.64f);
-        rim.intensity = 3.6f;
-        Dolly(new Vector3(0.75f, 1.55f, -16.83f), new Vector3(0.43f, 1.45f, -17.78f),
-            new Vector3(0.08f, 1.29f, -24.8f), 49f, progress);
+        rim.intensity = 6.3f;
+        Dolly(new Vector3(-.48f, 1.45f, -16.78f), new Vector3(-.23f, 1.89f, -18.76f),
+            new Vector3(-.14f, 1.11f, -25.7f), 50f, progress);
     }
 
     void LateUpdate()
@@ -360,18 +384,6 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
 
     static float Ease(float a, float b, float t) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(a, b, t));
 
-    void OpenExitForShot(string part)
-    {
-        Transform instance = entry != null ? entry.Find(part) : null;
-        if (instance == null) return;
-        foreach (Renderer renderer in instance.GetComponentsInChildren<Renderer>())
-        {
-            if (!renderer.enabled) continue;
-            hiddenExitRenderers.Add(renderer);
-            renderer.enabled = false;
-        }
-    }
-
     Light MakeLight(string label, Vector3 position, Color color, float intensity, float range)
     {
         var light = new GameObject(label).AddComponent<Light>();
@@ -391,12 +403,11 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
         shotFinished = false;
         if (throneSeal != null) throneSeal.SetPropertyBlock(originalSeal);
         throneSeal = null;
-        foreach (Renderer renderer in hiddenExitRenderers)
-            if (renderer != null) renderer.enabled = true;
-        hiddenExitRenderers.Clear();
+        RestoreTerrace();
         if (effects != null) { effects.SetActive(false); Destroy(effects); }
         foreach (Material material in materials) Destroy(material);
         materials.Clear();
+        causeway = null;
         openedDawn = false;
         vial = vialCap = dagger = dawnSet = null;
         shards = null;
@@ -495,14 +506,41 @@ public sealed class ThroneRoomEndingCinematic : MonoBehaviour
         dawnSet.transform.SetParent(effects.transform);
         Material sky = new Material(Resources.Load<Shader>("Combat/EndingDawn"));
         materials.Add(sky);
-        Prop("Dawn horizon", PrimitiveType.Quad, new Vector3(0f, 4.3f, -28.8f),
-            new Vector3(24f, 13f, 1f), sky, dawnSet.transform).transform.rotation = Quaternion.Euler(0f, 180f, 0f);
-        Material path = FinishMaterial(new Color(0.26f, 0.22f, 0.18f), Color.black, 0f);
+        Prop("Dawn horizon", PrimitiveType.Quad, new Vector3(0f, 9.5f, -49.4f),
+            new Vector3(67.2f, 36.4f, 1f), sky, dawnSet.transform).transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+        causeway = new Material(Resources.Load<Shader>("Combat/DawnCauseway"));
+        materials.Add(causeway);
         GameObject arena = GameObject.Find("ArenaFloor");
-        if (arena != null) path.mainTexture = arena.GetComponent<Renderer>().sharedMaterial.mainTexture;
-        Prop("Exterior stone walk", PrimitiveType.Cube, new Vector3(0f, -0.14f, -25.07f),
-            new Vector3(17f, 0.28f, 7.5f), path, dawnSet.transform);
+        if (arena != null) causeway.mainTexture = arena.GetComponent<Renderer>().sharedMaterial.mainTexture;
+        Prop("Causeway", PrimitiveType.Cube, new Vector3(0, -.15f, -32.94f),
+            new Vector3(5.50f, .312f, 30.8f), causeway, dawnSet.transform);
+        var pier = TerraceMaterial("Stone railing pier", causeway);
+        var cap = TerraceMaterial("Carved pier cap", causeway);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            float x = side * 2.56f;
+            Prop("Parapet", PrimitiveType.Cube, new Vector3(x, .17f, -34.45f),
+                new Vector3(.32f, .52f, 27.7f), pier, dawnSet.transform);
+            Prop("Coping", PrimitiveType.Cube, new Vector3(x, .48f, -34.45f),
+                new Vector3(.39f, .105f, 27.7f), cap, dawnSet.transform);
+            for (int bay = 0; bay < 10; bay++)
+            {
+                float z = -20.7f - 2.56f * bay;
+                Prop("Pier", PrimitiveType.Cube, new Vector3(x, .425f, z),
+                    new Vector3(.51f, .85f, .51f), pier, dawnSet.transform);
+                Prop("Pier course", PrimitiveType.Cube, new Vector3(x, .72f, z),
+                    new Vector3(.56f, .08f, .56f), cap, dawnSet.transform);
+                Prop("Pier cap", PrimitiveType.Cube, new Vector3(x, .905f, z),
+                    new Vector3(.62f, .12f, .62f), cap, dawnSet.transform);
+            }
+        }
         dawnSet.SetActive(false);
+    }
+
+    Material TerraceMaterial(string label, Material fallback)
+    {
+        Transform part = entry && entry.Terrace ? entry.Terrace.Find(label) : null;
+        return part && part.TryGetComponent(out Renderer r) && r.sharedMaterial ? r.sharedMaterial : fallback;
     }
 
     static GameObject Prop(string label, PrimitiveType shape, Vector3 point, Vector3 scale, Material material, Transform parent)

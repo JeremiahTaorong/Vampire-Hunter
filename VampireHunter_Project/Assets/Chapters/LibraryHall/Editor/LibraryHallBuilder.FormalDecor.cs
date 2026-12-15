@@ -36,6 +36,8 @@ public static partial class LibraryHallBuilder
                 z > 10 && z < 20 ? 22f : 0f, 1.85f, ironMat, false);
             if (chandelier)
             {
+                // The formal nave already has three hanging crowns. Retain only the light.
+                foreach (Transform child in chandelier.transform) child.gameObject.SetActive(false);
                 var lightObj = Group("Chandelier warm light", chandelier.transform);
                 lightObj.localPosition = new Vector3(0f, -.25f, 0f);
                 var l = lightObj.gameObject.AddComponent<Light>();
@@ -230,9 +232,28 @@ public static partial class LibraryHallBuilder
     static GameObject PlaceLocalModel(string path, Transform parent, Vector3 localPos, float localYaw,
         float targetHeight, Material material = null, bool ground = true)
     {
-        var go = PlaceModel(path, parent, Vector3.zero, 0f, targetHeight, material, ground);
+        // Centre the asset in a neutral frame before attaching it to the rotated hall.
+        var go = PlaceModel(path, null, Vector3.zero, 0f, targetHeight, material, ground);
         if (go)
         {
+            if (path == IvyPrefabPath)
+            {
+                // The source is a sample collection of several vines and all LODs.
+                var collection = go.transform.GetChild(0);
+                collection.localPosition = Vector3.zero;
+                collection.localScale = Vector3.one;
+                foreach (Transform piece in collection)
+                {
+                    bool visible = piece.name == "ivy 1 lod 0";
+                    piece.gameObject.SetActive(visible);
+                    if (!visible) continue;
+                    Bounds bounds = piece.GetComponent<MeshFilter>().sharedMesh.bounds;
+                    piece.localRotation = Quaternion.identity;
+                    piece.localScale = Vector3.one * (targetHeight / bounds.size.y);
+                    piece.localPosition = -Vector3.Scale(bounds.center, piece.localScale);
+                }
+            }
+            go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(0f, localYaw, 0f);
         }

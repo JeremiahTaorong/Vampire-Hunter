@@ -69,31 +69,16 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
             }
         }
         if(!anchors[(int)Station.Seal]) {
-            var seal=GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            seal.name=names[(int)Station.Seal];
-            Vector3 sealPosition = new Vector3(architecturalPreview ? 40.18f : 39f, 1.7f, 22.4f);
-            seal.transform.rotation = Quaternion.Euler(0, 0, 90);
-            if (connection && connection.IsContinuous)
-            {
-                seal.transform.SetParent(connection.continuousHall, false);
-                seal.transform.localPosition = sealPosition;
-            }
-            else seal.transform.position = sealPosition;
-            seal.transform.localScale=new Vector3(1.08f,.08f,1.08f);
-            Destroy(seal.GetComponent<Collider>());
-            var renderer=seal.GetComponent<Renderer>();
-            var shader=Shader.Find("Universal Render Pipeline/Lit");
-            if(shader) {
-                var material=new Material(shader);
-                material.color=new Color(.22f,.028f,.037f);
-                material.EnableKeyword("_EMISSION");
-                material.SetColor("_EmissionColor",new Color(.31f,.019f,.028f));
-                renderer.material=material;
-            }
+            var seal=new GameObject(names[(int)Station.Seal]);
+            if(connection && connection.continuousHall) seal.transform.SetParent(connection.continuousHall,false);
+            seal.transform.localPosition=new Vector3(40.225f,1.65f,22.42f);
+            seal.transform.localRotation=Quaternion.Euler(0,-90,0);
+            seal.AddComponent<LibraryReliquary>();
             anchors[(int)Station.Seal]=seal.transform;
         }
         if(!puzzle)return;
         puzzle.requireArchiveDrive=true;
+        if(connection && connection.IsFormal) CryptStairwell.Install(puzzle);
         foreach(var moving in new[] {puzzle.r1.transform,puzzle.r2.transform,puzzle.r3.transform,puzzle.doorLeft,puzzle.doorRight}) {
             foreach(var collider in moving.GetComponentsInChildren<BoxCollider>()) {
                 var obstacle=collider.gameObject.AddComponent<NavMeshObstacle>();
@@ -116,17 +101,12 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
             if (!agent.isOnNavMesh)
                 Debug.LogError("Cathedral library preview: the entrance is outside the rebuilt NavMesh.");
         }
-        if(progress.libraryUnlocked) {
-            if (puzzle.r1 && !puzzle.r1.isOpen) puzzle.r1.Toggle();
-            if (puzzle.r2 && puzzle.r2.isOpen) puzzle.r2.Toggle();
-            if (puzzle.r3 && puzzle.r3.isOpen) puzzle.r3.Toggle();
-            puzzle.Unlock();
-        }
+        if (progress.libraryUnlocked) puzzle.Unlock();
     }
 
     void Update()
     {
-        if(progress==null || CinematicChapterReveal.BlocksInput || DemoPauseMenu.BlocksInput ||
+        if(DemoGameplayGate.InputBlocked || progress==null || CinematicChapterReveal.BlocksInput || DemoPauseMenu.BlocksInput ||
             FieldNotesJournal.BlocksInput || !CanUseHall())return;
         if (TryPlayArrival()) return;
         if(reading) {
@@ -197,7 +177,11 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
         {
             Station.Map => progress != null && progress.libraryMap,
             Station.Diary => progress != null && progress.libraryDiary,
-            Station.Crypt => progress != null && progress.libraryComplete,
+            Station.Drive or Station.Reset => progress != null && progress.libraryUnlocked,
+            // A journal entry can be collected only once. A chapter passage
+            // stays usable after a round trip or reloading at the foyer.
+            Station.Crypt => progress != null && progress.libraryComplete &&
+                (!connection || !connection.CanWriteRun || !progress.libraryUnlocked),
             Station.Seal => FieldNotesJournal.Ensure().Has("room02.seal"),
             _ => false
         };
@@ -244,11 +228,13 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
                 return true;
             case Station.Drive:
                 if(!puzzle || !progress.libraryMap || !progress.libraryDiary || (!progress.libraryUnlocked && !puzzle.ShelvesInPosition)) {
-                    Show(T("Door opener","开门装置"),T("Read the layout and diary, and align the three shelves using M = 2A + B before using the door opener.",
-                        "请先查阅布局图与日记，按 M = 2A + B 摆正三道书架后，再启动开门装置。"));
+                    Show(T("Door opener","开门装置"),T("Read the layout and diary, then align the three shelves using M = 2A + B. You can turn a shelf again from the far side [Q].",
+                        "先查阅布局图与日记，按 M = 2A + B 摆正三道书架。穿过书架后，仍可从另一侧按 Q 把它转回。"));
                     return false;
                 }
                 progress.libraryUnlocked=true;
+                FieldNotesJournal.Ensure().Record("room02.open");
+                CryptStairwell.Open(puzzle);
                 puzzle.Unlock();
                 Show(T("Door opener","开门装置"),T("The mechanism opens the crypt passage to the north.","机关已启动，北端通往第三章墓穴的大门缓缓敞开。"));
                 break;
@@ -257,6 +243,7 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
                     Show(T("Crypt passage","墓穴通道"),T("The door opener on the left still holds this gate closed.","大门左侧的开门装置尚未启动，此门仍处于锁定状态。"));
                     return false;
                 }
+                if(DemoGameplayGate.Traveling)return false;
                 progress.libraryComplete=true;
                 FieldNotesJournal.Ensure().Record("room02.crypt");
                 Save();
@@ -268,7 +255,10 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
             case Station.Seal:
                 FieldNotesJournal.Ensure().Record("room02.seal");
                 Save();
-                Show(T("Blood seal","血印"),T("The archive behind this wall collapsed long ago. A margin note mentions a spare cure vial hidden in a quiet corner of the ruined courtyard.",
+                Show(T("Blood seal","血印"), UnifiedGameState.LoadCurrent().fragmentCourtyard
+                    ? T("The archive has collapsed. The vial in the margin is the one you recovered in the courtyard.",
+                        "墙后的旧血库已坍塌。批注所指的正是你在庭院废墟拾到的那只药瓶。")
+                    : T("The archive behind this wall collapsed long ago. A margin note mentions a spare cure vial hidden in a quiet corner of the ruined courtyard.",
                     "墙后的旧血库早已坍塌封死。页边批注提到，一份备用的解药碎片被藏在了庭院废墟的角落里。"));
                 return false;
         }
@@ -321,12 +311,13 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
 
     void OnGUI()
     {
-        if(progress==null || CinematicChapterReveal.IsPlaying || DemoPauseMenu.BlocksInput ||
+        if(DemoGameplayGate.Traveling || progress==null || CinematicChapterReveal.IsPlaying || DemoPauseMenu.BlocksInput ||
             FieldNotesJournal.BlocksInput || !CanUseHall())return;
 
         string goal=!progress.libraryMap || !progress.libraryDiary ? T("Find the layout and Elias's diary.","寻找布局图和 Elias Voss 的日记。") :
             !progress.libraryUnlocked ? T("Solve M = 2A + B on the layout to set the three shelves, then use the door opener left of the north gate.","根据布局图中的 M = 2A + B 调整三道书架，然后启动墓穴门左侧的开门装置。") :
-            T("Reach the crypt passage.","前往北端墓穴通道（进入第三章）。");
+            progress.libraryComplete ? T("The north gate leads to the crypt. Follow the aisles south to the courtyard.","北门通往地下墓穴。沿书架间的通道向南，可返回庭院。") :
+            T("Reach the crypt passage.","穿过北门，沿石阶下到墓穴。");
 
         if (reading)
         {
@@ -418,6 +409,7 @@ public sealed class CourtyardLibraryArrival : MonoBehaviour
                     Station.Diary => T("Elias's Diary", "Elias Voss 的日记"),
                     Station.Reset => T("Reset Lever", "复位拉杆"),
                     Station.Drive => T("Door Opener", "开门装置"),
+                    Station.Crypt when progress.libraryUnlocked => T("Enter the Crypt", "进入地下墓穴"),
                     Station.Crypt => T("Crypt Gate", "墓穴大门"),
                     Station.Seal => T("Blood Seal", "血印"),
                     _ => T("Inspect", "调查")

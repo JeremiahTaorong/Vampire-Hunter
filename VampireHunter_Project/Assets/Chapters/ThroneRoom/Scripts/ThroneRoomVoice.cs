@@ -15,7 +15,15 @@ static class ThroneRoomVoice
         return source;
     }
 
-    internal static AudioClip Load(string cue) => Resources.Load<AudioClip>("Voice/" + cue);
+    internal static AudioClip Load(string cue)
+    {
+        if (!string.IsNullOrEmpty(cue) && cue.StartsWith("Dialogue/"))
+        {
+            var line=Resources.Load<AudioClip>("Spoken/"+cue.Substring(9));
+            if(line)return line;
+        }
+        return Resources.Load<AudioClip>("Voice/"+cue);
+    }
 
     internal static void Play(AudioSource source, AudioClip clip, float offset = 0f)
     {
@@ -23,6 +31,7 @@ static class ThroneRoomVoice
         source.clip = clip;
         if (clip == null || offset >= clip.length) return;
         source.time = Mathf.Max(0f, offset);
+        ChapterScore.Speaking(source);
         source.Play();
     }
 }

@@ -29,7 +29,7 @@ public sealed class CourtyardSave
     const string RunPrefix = "courtyard-run-";
     const string LatestRunKey = "Demo.LatestCourtyardRun";
     public static string PathName => SlotPath(Slot);
-    static string SlotPath(string slot) => Path.Combine(Application.persistentDataPath, slot + ".json");
+    static string SlotPath(string slot) => Path.Combine(RunStorage.Root, slot + ".json");
     public static string NewRunSlot() => RunPrefix + Guid.NewGuid().ToString("N");
 
     static bool IsRunSlot(string slot) => slot.StartsWith(RunPrefix, StringComparison.Ordinal) &&
@@ -38,13 +38,14 @@ public sealed class CourtyardSave
     public static void RememberRun()
     {
         if (!IsRunSlot(Slot) || Read().chapterTest) return;
+        if (RunStorage.Isolated) { RunStorage.Latest = Slot; return; }
         PlayerPrefs.SetString(LatestRunKey, Slot);
         PlayerPrefs.Save();
     }
 
     public static bool TryReadLatestRun(out string slot, out CourtyardSave data)
     {
-        slot = PlayerPrefs.GetString(LatestRunKey);
+        slot = RunStorage.Isolated ? RunStorage.Latest ?? "" : PlayerPrefs.GetString(LatestRunKey);
         data = IsRunSlot(slot) ? ReadSlot(SlotPath(slot)) : null;
         return data != null && data.prologueComplete;
     }

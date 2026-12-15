@@ -13,6 +13,7 @@ Shader "Vampire Hunter/Vista Landscape"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "VistaAir.hlsl"
 
             TEXTURE2D(_GroundTexture);
             SAMPLER(sampler_GroundTexture);
@@ -51,10 +52,10 @@ Shader "Vampire Hunter/Vista Landscape"
                 float nearGround = smoothstep(.33,.85,n.y) * (1.0 - smoothstep(21.0,72.0,depth));
                 noise *= lerp(1.0, .52 + 1.23 * grain, nearGround);
                 half3 stone = input.color.rgb * (0.69 + .55 * lambert) * noise;
-                float air = saturate(1.0 - exp(-max(0.0, depth - 19.0) * .0046));
-                float valley = saturate((14.0 - input.world.y) * .047) * saturate((depth - 33.0) / 85.0);
-                half3 haze = lerp(half3(.060,.088,.125), half3(.075,.109,.139), valley);
-                return half4(lerp(stone, haze, saturate(air + .15 * valley)), 1);
+                half broad = SAMPLE_TEXTURE2D(_GroundTexture,sampler_GroundTexture, input.world.xz*.031).g;
+                half land = smoothstep(35.,88.,depth);
+                stone *= lerp(1.,.65 + 1.3*saturate(broad*2.5),land);
+                return half4(VistaAir(stone,input.world,depth,broad),1);
             }
             ENDHLSL
         }

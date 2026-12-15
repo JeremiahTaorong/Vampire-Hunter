@@ -214,7 +214,7 @@
     },
     {
       "en": "Consecrated ash reliquary",
-      "zh": "洁净圣灰圣物盒"
+      "zh": "洁净圣灰"
     },
     {
       "en": "Hunter's cure fragment",
@@ -313,16 +313,16 @@
       "zh": "空杯边缘留下一圈暗红。你的脉搏回应了一下。"
     },
     {
-      "en": "The chalice grants +18 maximum Blood and +25% damage. It adds 12 Corruption.",
-      "zh": "血杯：血能上限 +18，伤害 +25%，腐化 +12。"
+      "en": "The chalice grants +20 maximum Blood and +25% damage. It adds 12 Corruption.",
+      "zh": "血杯：血能上限 +20，伤害 +25%，腐化 +12。"
     },
     {
       "en": "The silver clasp has gone cold. The chalice still answers you.",
       "zh": "银扣已经冰冷，血杯仍回应着你。"
     },
     {
-      "en": "Blood vow: +18 maximum Blood and +25% damage. Your Corruption remains at its limit.",
-      "zh": "血之誓约：血能上限 +18，伤害 +25%。腐化仍锁定在上限。"
+      "en": "Blood vow: +20 maximum Blood and +25% damage. Your Corruption remains at its limit.",
+      "zh": "血之誓约：血能上限 +20，伤害 +25%。腐化仍锁定在上限。"
     },
     {
       "en": "Take the blood vow",
@@ -377,8 +377,8 @@
       "zh": "记录下方是一道命令：入夜之后，打开北门。"
     },
     {
-      "en": "The last sheet lists villagers by name. Next to each, a time.",
-      "zh": "最后一页逐个列出村民的名字，每个名字旁都写着一个时间。"
+      "en": "The last sheet lists a time beside each name. The order in the west archive was signed two nights before this entry.",
+      "zh": "最后一页上，每个村民的名字旁都写着一个时间。摊开西侧档案室的残页，与这页的日期一对，送人北上的命令早在两夜前就签下了。"
     },
     {
       "en": "\"They would refuse if I asked. I shall bear the decision for them.\"",
@@ -465,24 +465,12 @@
       "zh": "有人在楼梯立柱上刻下药瓶的形状。上方是Elias Voss的留言："
     },
     {
-      "en": "\"Read the marks on the clock before you ring.\"\n\nA lead on another antidote fragment. The bell tower is optional.",
-      "zh": "“敲钟前，先读懂钟面上的刻痕。”\n\n这是另一块解药碎片的线索。钟楼属于可选的相邻章节。"
-    },
-    {
-      "en": "Take the bell stair",
-      "zh": "前往钟楼"
-    },
-    {
       "en": "Stay in the chapel",
       "zh": "留在礼拜堂"
     },
     {
       "en": "The crypt stair",
       "zh": "地下墓穴阶梯"
-    },
-    {
-      "en": "The stair descends to the Blood Ritual Hall. From there you can retrace your steps to the Library and its sealed archive.",
-      "zh": "阶梯通向下方的血祭大厅。从那里可以沿原路返回图书馆及其封闭档案室。"
     },
     {
       "en": "Descend to the crypt",
@@ -499,10 +487,6 @@
     {
       "en": "A draft carries the smell of iron from the upper hall. The list of names weighs against your chest.",
       "zh": "一阵带着铁锈气味的风从上层大厅吹来。胸口的名单仿佛沉了几分。"
-    },
-    {
-      "en": "Continue toward Elias. You can still return to the bell stair or the Library before committing to the final confrontation.",
-      "zh": "继续追寻Elias Voss。在最终对峙之前，你仍可返回钟楼阶梯或图书馆。"
     },
     {
       "en": "Continue to the Throne Room",
@@ -817,24 +801,16 @@
       "zh": "先击败前庭的敌人，再进入礼拜堂。"
     },
     {
-      "en": "The Blood Ritual Hall yielded one piece of Elias's antidote. His old study in the Library may hold another.",
-      "zh": "你在血祭大厅找到了Elias Voss解药的一块碎片。图书馆中的旧书房也许藏着另一块。"
-    },
-    {
       "en": "Elias's register: he had time for the cure. He chose to take villagers, then claimed the choice was his alone.",
       "zh": "Elias Voss的手记：他本有时间完成解药，却选择带走村民，再宣称由自己承担抉择。"
     },
     {
-      "en": "Practice rack: aim past a red seal or an enemy and press R with Blood Mist Dash equipped.",
-      "zh": "训练架：装备血雾冲刺后，鼠标瞄准红色封印或敌人身后的地面，按 R 穿过。"
+      "en": "Practice rack: aim past a red seal or an enemy and press C with Blood Mist Dash equipped.",
+      "zh": "训练架：装备血雾冲刺后，鼠标瞄准红色封印或敌人身后的地面，按 C 穿过。"
     },
     {
       "en": "The north seal has opened.",
       "zh": "北侧封印已经打开。"
-    },
-    {
-      "en": "Optional lead: a vial carved by the west stair points to the Bell Tower. Check the clock marks there.",
-      "zh": "可选线索：西侧阶梯上刻着药瓶，指向钟楼。到那里调查钟面的刻痕。"
     },
     {
       "en": "Current objective: ",

@@ -22,8 +22,8 @@ namespace VampireHunter.Crypt
         CombatFighter fighter;
         CombatArena chapterArena;
         bool allPaused,poseKnown,rollLanded;
-        Vector3 previousPosition;
-        float stepDistance,lastPhase=-1,nextStepAt;
+        readonly FootContacts contacts=new FootContacts();
+        float lastPhase=-1;
         int lastAction=-1,windowMask;
         CombatState previousState;
         bool Blocked=>cinematicPaused || chapter && (chapter.SessionBlocked || chapter.PreparationOpen || chapter.ModalOpen || chapter.InspectingMotion || EvidenceInspection.IsOpen);
@@ -54,13 +54,13 @@ namespace VampireHunter.Crypt
                     fires.Add(source);
                 }
             }
-            previousPosition=transform.position;RefreshPause();
+            RefreshPause();
         }
         public void RefreshPause()
         {
             bool pause=Blocked;if(pause==allPaused)return;allPaused=pause;
             foreach(var source in sources){if(!source)continue;if(pause)source.Pause();else source.UnPause();}
-            previousPosition=transform.position;stepDistance=0;
+            
         }
         AudioClip Pick(string id,AudioClip[] choices)
         {
@@ -96,6 +96,17 @@ namespace VampireHunter.Crypt
         {
             PlayAt(parry?"guard":Vector3.Distance(position,transform.position+Vector3.up)<1.1f?"hurt":"impact",position);
         }
+        void LateUpdate()
+        {
+            if(!fighter || !Bank || Blocked || DemoPresentation.Active || !fighter.Alive || !fighter.hasControl)return;
+            bool walking=(fighter.State==CombatState.Free || fighter.State==CombatState.Guard) && fighter.body.enabled && fighter.body.isGrounded;
+            if(contacts.Tick(transform,fighter,walking))
+            {
+                PlayClipAt("step",Pick("step",Bank.repositorySteps),transform.position+Vector3.up*.1f,fighter.sprint?.95f:.75f);
+                FootstepsPlayed++;
+            }
+        }
+
         void TickImportedAudio()
         {
             if(!Bank || !fighter)return;
@@ -108,21 +119,8 @@ namespace VampireHunter.Crypt
                 if(nearest.Contains(source)){if(!source.isPlaying){source.time=Random.Range(0,source.clip.length*.9f);source.Play();}}
                 else if(source.isPlaying)source.Stop();
             }
-            Vector3 movement=transform.position-previousPosition;movement.y=0;previousPosition=transform.position;
-            if(DemoPresentation.Active || !fighter.Alive || !fighter.hasControl){stepDistance=0;poseKnown=false;return;}
+            if(DemoPresentation.Active || !fighter.Alive || !fighter.hasControl){poseKnown=false;return;}
             if(!poseKnown){previousState=fighter.State;lastAction=fighter.ActionsStarted;lastPhase=-1;poseKnown=true;}
-            bool walking=(fighter.State==CombatState.Free || fighter.State==CombatState.Guard) && fighter.body.enabled && fighter.body.isGrounded;
-            if(walking && movement.magnitude<.65f)
-            {
-                stepDistance+=movement.magnitude;
-                float stride=fighter.sprint?1.15f:.85f;
-                if(stepDistance>=stride && Time.time>=nextStepAt)
-                {
-                    stepDistance%=stride;nextStepAt=Time.time+.16f;
-                    PlayClipAt("step",Pick("step",Bank.repositorySteps),transform.position+Vector3.up*.1f,fighter.sprint?.95f:.75f);FootstepsPlayed++;
-                }
-            }
-            else stepDistance=0;
             bool changed=fighter.ActionsStarted!=lastAction || fighter.State!=previousState;
             if(changed){lastPhase=-1;windowMask=0;if(fighter.State==CombatState.Roll){rollLanded=false;PlayAt("roll",transform.position);}}
             if(fighter.State==CombatState.Attack && fighter.Attack!=null)

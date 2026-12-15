@@ -6,6 +6,8 @@ namespace VampireHunter.Finale
 public partial class ThroneRoomDirector
 {
     ThroneRoomAwakeningCinematic awakening;
+    internal bool BloodScoreActive => stage==ChapterStage.BossFight && boss &&
+        boss.CurrentPhase==ThroneRoomBoss.Phase.BloodAwakening && (!IsAwakeningCinematic || awakening.HasErupted);
     public bool IsAwakeningCinematic => awakening != null && awakening.IsPlaying;
 
     public void OnBossPhaseChanged()
@@ -28,6 +30,7 @@ public partial class ThroneRoomDirector
     void PlayAwakeningImpact()
     {
         boss.ShowAwakeningWard(true);
+        ThroneEmbers.Bloom(boss);
         var mentor = boss.GetComponent<ThroneRoomPresentation>();
         Vector3 chest = mentor != null ? mentor.AwakeningChest : boss.transform.position + Vector3.up * 1.2f;
         if (atmosphere != null) atmosphere.Awaken(chest, boss.transform.position.y);
@@ -37,7 +40,7 @@ public partial class ThroneRoomDirector
     void FinishAwakening()
     {
         interactionOpenedFrame = Time.frameCount;
-        ShowMessage("Cross the red seal with Blood Mist Dash (Q).");
+        ShowMessage(CourtyardText.Get("Cross the red seal with Blood Mist Dash [C].", "按 [C] 使用血雾冲刺穿过红线。"));
     }
 
     void DrawAwakeningCinematic()
@@ -58,7 +61,7 @@ public partial class ThroneRoomDirector
         {
             PrepareCaptions();
             var title = new Rect(0f, Screen.height * 0.70f, Screen.width, Screen.height * 0.14f);
-            ShadowLabel(title, "BLOOD SOURCE AWAKENING", endingTitleStyle,
+            ShadowLabel(title, CourtyardText.Get("BLOOD SOURCE AWAKENING","血源觉醒"), endingTitleStyle,
                 WithCaptionAlpha(Ivory, awakening.TitleOpacity));
         }
         if (awakening.Fade > 0f)

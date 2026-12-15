@@ -8,7 +8,7 @@ using UnityEngine;
 /// Stored per run slot with atomic temporary-file replacement and .bak backup.
 /// </summary>
 [Serializable]
-public sealed class UnifiedGameState
+public sealed partial class UnifiedGameState
 {
     public int schemaVersion = 2;
     public int resumeChapter;
@@ -113,38 +113,7 @@ public sealed class UnifiedGameState
     public bool TryUsePurificationRelic(bool inCombat, out int reduced, out string reasonEn, out string reasonZh)
     {
         reduced = 0;
-        reasonEn = null;
-        reasonZh = null;
-        if (inCombat)
-        {
-            reasonEn = "Purification relics can only be used outside combat.";
-            reasonZh = "便携净化圣物只能在非战斗状态下使用。";
-            return false;
-        }
-        if (!infected)
-        {
-            reasonEn = "You are not infected yet.";
-            reasonZh = "尚未受到血咒感染，无需使用净化圣物。";
-            return false;
-        }
-        if (permanentFallen)
-        {
-            reasonEn = "Permanent Fallen cannot be purified by relics.";
-            reasonZh = "永久堕落状态无法通过净化圣物逆转。";
-            return false;
-        }
-        if (purificationRelics <= 0)
-        {
-            reasonEn = "No purification relics remain.";
-            reasonZh = "背包中没有便携净化圣物。";
-            return false;
-        }
-        if (committedC <= 0)
-        {
-            reasonEn = "Your Corruption is already at 0.";
-            reasonZh = "当前腐化值已为 0，无需净化。";
-            return false;
-        }
+        if (!CanUseAsh(inCombat, out reasonEn, out reasonZh)) return false;
         purificationRelics--;
         int before = committedC;
         committedC = Mathf.Max(0, committedC - HunterRules.PurificationRelicReduction);
@@ -168,7 +137,7 @@ public sealed class UnifiedGameState
 
     static string FilePathFor(string slot)
     {
-        string dir = Path.Combine(Application.persistentDataPath, "UnifiedRuns");
+        string dir = Path.Combine(RunStorage.Root, "UnifiedRuns");
         return Path.Combine(dir, slot + ".json");
     }
 
@@ -179,6 +148,7 @@ public sealed class UnifiedGameState
         cachedSlot = slot;
         cached = ReadFromDisk(slot) ?? new UnifiedGameState();
         EnsureLists(cached);
+        if (CourtyardSave.HasSelectedRun) cached.RestoreRelicEvidence(CourtyardSave.Read());
         return cached;
     }
 
@@ -206,10 +176,9 @@ public sealed class UnifiedGameState
 
     public static void SaveCurrent()
     {
-        if (cached == null) cached = new UnifiedGameState();
-        EnsureLists(cached);
         string slot = CurrentSlot;
-        cachedSlot = slot;
+        if (cached == null || cachedSlot != slot) LoadCurrent();
+        EnsureLists(cached);
         string path = FilePathFor(slot);
         try
         {
@@ -256,5 +225,6 @@ public sealed class UnifiedGameState
         if (state.claimedPickupIds == null) state.claimedPickupIds = new List<string>();
         if (state.pendingPotionIds == null) state.pendingPotionIds = new List<string>();
         if (state.clearedRoomIds == null) state.clearedRoomIds = new List<string>();
+        state.ReconcileRelics();
     }
 }

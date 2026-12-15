@@ -130,10 +130,23 @@ public partial class ThroneRoomDirector
 
     static float CaptionInset => Mathf.Max(13f, Screen.height * 0.025f);
 
+    internal string AltarReport()
+    {
+        var bag = UnifiedGameState.LoadCurrent();
+        string line = CourtyardText.Get("Cure fragments  ", "解药碎片  ") + fragmentsCollected + "/3" +
+            CourtyardText.Get("   ·   Ash  ×", "   ·   洁净圣灰  ×") + bag.purificationRelics;
+        if (fragmentsCollected < 3 && CourtyardSave.HasSelectedRun)
+            line += CourtyardText.Get("\nMissing   ", "\n尚缺   ") + bag.MissingVials();
+        if (FallenBeforeDialogue)
+            line += CourtyardText.Get("\nA permanent fall cannot be reversed.", "\n已永久堕落，无法再净化。");
+        return line + CourtyardText.Get("\nSealing the altar ends all travel and ash use.",
+            "\n封闭祭坛后，无法返回或使用洁净圣灰。");
+    }
+
     void DrawAltarConfirmation()
     {
         Rect actions = DrawCaption("Final preparations",
-            finaleSaveError ?? "Sealing the route closes the library and bell tower. Cure fragments: " + fragmentsCollected + "/3.",
+            finaleSaveError ?? AltarReport(),
             CaptionInset, CaptionChoiceRows);
         bool wasEnabled = GUI.enabled;
         GUI.enabled = wasEnabled && (chapterCamera == null || !chapterCamera.IsTransitioning);
@@ -166,6 +179,11 @@ public partial class ThroneRoomDirector
         {
             Fill(fullScreen, Color.black);
             float titleOpacity = endingCinematic == null ? 1f : endingCinematic.TitleOpacity;
+            if(endingCinematic==null || !endingCinematic.IsPlaying)
+            {
+                DrawChronicle();
+                return;
+            }
             if (titleOpacity > 0f)
             {
                 PrepareCaptions();
@@ -205,7 +223,7 @@ public partial class ThroneRoomDirector
         if (screen.z <= 0f) return;
 
         PrepareCaptions();
-        DrawPrompt("E  ·  Final preparations", screen.x, Screen.height - screen.y, Ivory);
+        DrawPrompt(NeedsMistLoadout ? CourtyardText.Get("L  ·  Equip Blood Mist Dash", "L  ·  装配血雾冲刺") : "E  ·  Final preparations", screen.x, Screen.height - screen.y, Ivory);
     }
 
     Rect DrawPrompt(string text, float centerX, float centerY, Color color)

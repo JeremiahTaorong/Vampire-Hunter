@@ -76,8 +76,11 @@ Shader "Vampire Hunter/Hall Atmosphere"
 
                 float2 border = smoothstep(0.0, 0.15, uv) * (1.0 - smoothstep(0.84, 1.0, uv));
                 float mist = haze(input.world.xz * 0.49 + float2(_Time.y * 0.32, input.world.y * 6.7));
-                float density = smoothstep(0.22, 0.85, mist);
-                return float4(litAir, (_Tint.a + 0.23 * wave) * density * border.x * border.y * fadeNear);
+                // Clear the centreline for floor cues. The pulse has its own opacity.
+                float wisps = haze(input.world.xz * 1.34 + float2(-_Time.y * .16, _Time.y * .22));
+                float density = smoothstep(0.24, 0.85, .76 * mist + .24 * wisps);
+                float aisle = lerp(.34, 1., smoothstep(1.4, 6.5, abs(input.world.x)));
+                return float4(litAir, (_Tint.a * aisle + 0.23 * wave) * density * border.x * border.y * fadeNear);
             }
             ENDCG
         }

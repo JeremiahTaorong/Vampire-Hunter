@@ -15,7 +15,9 @@ namespace VampireHunter.Crypt
         DemoHealth health;
         NavMeshAgent anchor;
         bool captured,inspecting;
-        bool uiReleased,captureBeforeUI;
+        bool uiReleased;
+        int restoreLook;
+        internal void ReturnToView() { restoreLook=3; }
         float lookAfter;
         float absorbHeld;
         bool absorbRequiresRelease,hasSafePoint;
@@ -56,7 +58,7 @@ namespace VampireHunter.Crypt
             demoCamera.ChapterCombat = Arena;
             demoCamera.startYaw = transform.eulerAngles.y;
             demoCamera.ResetOrbit();
-            demoCamera.ExternalInputBlocked = () => Chapter.BlocksActions || inspecting || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen;
+            demoCamera.ExternalInputBlocked = () => Chapter.BlocksActions || inspecting || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.BlocksInput;
             demoCamera.ExternalPointerBlocked = () => Chapter.IsHudPoint(Input.mousePosition);
             demoCamera.enabled = true;
             Arena.ChapterCamera = demoCamera;
@@ -103,7 +105,7 @@ namespace VampireHunter.Crypt
         }
         void Update()
         {
-            bool externalUi = DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen;
+            bool externalUi = CryptEntranceCinematic.BlocksInput || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.BlocksInput;
             bool paused=Chapter.BlocksActions || inspecting || externalUi;
             bool blocked=paused || !health || health.IsDead;
             Fighter.hasControl=!blocked;
@@ -111,8 +113,14 @@ namespace VampireHunter.Crypt
             Arena.ChapterPause(paused);
             if(blocked){Fighter.moveInput=Vector3.zero;Fighter.sprint=false;Fighter.SetGuardHeld(false);}
             bool ui=Chapter.SessionBlocked || Chapter.ModalOpen || Chapter.PreparationOpen || DemoPresentation.Active || inspecting || health.IsDead || externalUi;
-            if(ui && !uiReleased){captureBeforeUI=true;uiReleased=true;Capture(false);}
-            else if(!ui && uiReleased){uiReleased=false;Capture(true);}
+            if(ui && !uiReleased){uiReleased=true;Capture(false);}
+            if(!ui && uiReleased){uiReleased=false;ReturnToView();}
+            if(!ui && restoreLook>0 && Application.isFocused && !DemoGameplayGate.Traveling &&
+               !Input.GetKeyDown(KeyCode.Escape) && !Input.GetMouseButton(0))
+            {
+                if(Input.GetKeyDown(KeyCode.Tab)) restoreLook=0;
+                else { Capture(true); --restoreLook; }
+            }
             // The disabled legacy agent is a navigation/checkpoint anchor only.
             if(anchor && anchor.enabled && anchor.isOnNavMesh)anchor.nextPosition=transform.position;
         }
@@ -127,9 +135,31 @@ namespace VampireHunter.Crypt
             }
             else if(!Chapter.BlocksActions && health && !health.IsDead && !inspecting)Arena.TickChapterCamera(Time.deltaTime);
         }
+        internal void OpenFieldLoadout()
+        {
+            if (Chapter.progress.InCombat || Chapter.ModalOpen || Chapter.BlocksActions) return;
+            var unified = UnifiedGameState.LoadCurrent();
+            unified.infected |= Chapter.progress.infected;
+            unified.bloodBurstUnlocked |= Chapter.progress.infected;
+            unified.holyWaterUnlocked = true;
+            unified.silverDashUnlocked = true;
+            unified.committedC = Chapter.progress.committedC;
+            unified.permanentFallen = Chapter.progress.permanentFallen;
+            unified.potions = Chapter.progress.potions;
+            unified.slotAIsBlood = Chapter.progress.burstEquipped;
+            UnifiedGameState.SaveCurrent();
+            SkillLoadoutOverlay.Ensure().Open(false, () =>
+            {
+                var latest = UnifiedGameState.LoadCurrent();
+                Chapter.progress.burstEquipped = latest.ActiveSlotAIsBlood(Chapter.progress.TemporaryFallen);
+                Chapter.progress.committedC = latest.committedC;
+                Chapter.Save();
+            });
+        }
+
         public void ProcessInput(CryptInputFrame input)
         {
-            if(DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.IsOpen)return;
+            if(DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || SkillLoadoutOverlay.BlocksInput)return;
             if(health.IsDead)return;
             if(!input.Absorb){absorbHeld=0;absorbRequiresRelease=false;}
             if(inspecting && (input.Escape || input.Inspect)){CloseInspection();return;}
@@ -138,21 +168,7 @@ namespace VampireHunter.Crypt
             if(Input.GetKeyDown(KeyCode.P) && !Chapter.ModalOpen && !Chapter.BlocksActions){Chapter.TogglePreparation();return;}
             if(Input.GetKeyDown(KeyCode.L) && !Chapter.ModalOpen && !Chapter.BlocksActions && !Chapter.progress.InCombat)
             {
-                var unified = UnifiedGameState.LoadCurrent();
-                unified.infected |= Chapter.progress.infected;
-                unified.bloodBurstUnlocked |= Chapter.progress.infected;
-                unified.holyWaterUnlocked = true;
-                unified.silverDashUnlocked = true;
-                unified.committedC = Chapter.progress.committedC;
-                unified.permanentFallen = Chapter.progress.permanentFallen;
-                unified.potions = Chapter.progress.potions;
-                UnifiedGameState.SaveCurrent();
-                SkillLoadoutOverlay.Ensure().Open(false, () =>
-                {
-                    var latest = UnifiedGameState.LoadCurrent();
-                    Chapter.progress.burstEquipped = latest.ActiveSlotAIsBlood(Chapter.progress.TemporaryFallen);
-                    Chapter.progress.committedC = latest.committedC;
-                });
+                OpenFieldLoadout();
                 return;
             }
             if(Input.GetKeyDown(KeyCode.Alpha3) && !Chapter.ModalOpen && !Chapter.BlocksActions)
@@ -165,7 +181,8 @@ namespace VampireHunter.Crypt
                 {
                     Chapter.progress.committedC = unified.committedC;
                     UnifiedGameState.SaveCurrent();
-                    Fighter.Tell(CourtyardText.Get("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+                    Chapter.Save();
+                    Fighter.Tell(unified.AshReceipt(reduced));
                 }
                 else Fighter.Tell(CourtyardText.Get(en, zh));
                 return;

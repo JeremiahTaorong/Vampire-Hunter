@@ -3,11 +3,13 @@ using UnityEngine.SceneManagement;
 
 public sealed class DemoRegionalAudio : MonoBehaviour
 {
-    AudioSource ambience, score, effects;
-    AudioClip footstep, damage;
+    AudioSource ambience, effects;
+    AudioClip damage;
     DemoHealth health;
-    Vector3 last;
-    float stepAt;
+    DemoMovement movement;
+    readonly FootContacts contacts=new FootContacts();
+
+    int stride;
     bool started, prologue, audioPaused;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -15,7 +17,9 @@ public sealed class DemoRegionalAudio : MonoBehaviour
     {
         SceneManager.sceneLoaded -= Attach;
         SceneManager.sceneLoaded += Attach;
-        AudioListener.volume=PlayerPrefs.GetInt("DemoMuted")==0 ? 1 : 0;
+        bool enable = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-vh-sound") >= 0;
+        AudioListener.volume = enable || PlayerPrefs.GetInt("DemoMuted")==0 ? 1 : 0;
+        if (enable && !RunStorage.Isolated) { PlayerPrefs.SetInt("DemoMuted",0); PlayerPrefs.Save(); }
     }
 
     static void Attach(Scene scene,LoadSceneMode mode)
@@ -34,20 +38,33 @@ public sealed class DemoRegionalAudio : MonoBehaviour
         player.gameObject.AddComponent<DemoAudioControl>();
     }
 
+    bool audioChanged;
+    void OnEnable() => AudioSettings.OnAudioConfigurationChanged += ResetOutput;
+    void OnDisable() => AudioSettings.OnAudioConfigurationChanged -= ResetOutput;
+    void ResetOutput(bool deviceChanged) => audioChanged = true;
+
     void Start()
     {
+        gameObject.AddComponent<FootfallSampler>().Sample=SampleFootfalls;
         ambience=Source("Regional atmosphere",true);
-        score=Source("Regional score",true);
         effects=Source("Footsteps and strikes",false);
-        ambience.clip=DemoAudioSynth.Create(prologue?"Pine wind":"Library draft",6,prologue?40:27,.93f,true);
-        score.clip=DemoAudioSynth.Create(prologue?"Village drone":"Archive drone",10,prologue?49:41,.06f,true);
-        footstep=DemoAudioSynth.Create(prologue?"Forest footstep":"Library footstep",.15f,prologue?63:96,.75f,false);
-        damage=DemoAudioSynth.Create("Human impact",.24f,77,.69f,false);
+        CreateClips();
         ambience.volume=.19f;
-        score.volume=.10f;
         health=GetComponent<DemoHealth>();
+        movement=GetComponent<DemoMovement>();
         if(health)health.Damaged+=PlayerHit;
-        last=transform.position;
+    }
+
+    void CreateClips()
+    {
+        ambience.clip=DemoAudioSynth.Create(prologue?"Pine wind":"Library draft",6,prologue?40:27,.93f,true);
+        damage=DemoAudioSynth.Create("Human impact",.24f,77,.69f,false);
+    }
+
+    void ReleaseClips()
+    {
+        if(ambience && ambience.clip) Destroy(ambience.clip);
+        if(damage)Destroy(damage);
     }
 
     AudioSource Source(string name,bool loop)
@@ -62,23 +79,38 @@ public sealed class DemoRegionalAudio : MonoBehaviour
 
     void Update()
     {
+        if (audioChanged)
+        {
+            // Unity discards generated PCM when a device is reconfigured.
+            audioChanged = false;
+            ambience.Stop();
+            ReleaseClips();
+            CreateClips();
+            started = audioPaused = false;
+            Debug.Log("Regional audio rebuilt after configuration change");
+        }
         if(!started) {
+            if(Time.timeScale==0 || AudioListener.pause)return;
             if(prologue && CinematicChapterReveal.IsPlaying)return;
             started=true;
             ambience.Play();
-            score.Play();
+            
         }
         bool pause=Time.timeScale==0;
         if(pause!=audioPaused) {
             audioPaused=pause;
-            if(pause) {ambience.Pause();score.Pause();}
-            else {ambience.UnPause();score.UnPause();}
+            if(pause) {ambience.Pause();}
+            else {ambience.UnPause();}
         }
-        if(pause)return;
-        if(Time.time<stepAt || (transform.position-last).sqrMagnitude<.85f*.85f)return;
-        last=transform.position;
-        stepAt=Time.time+.18f;
-        if(!health || !health.IsDead)effects.PlayOneShot(footstep,.22f);
+    }
+
+    void SampleFootfalls()
+    {
+        if(!this || !isActiveAndEnabled)return;
+        var hunter=movement && movement.Combat ? movement.Combat.Hunter : null;
+        if(!contacts.Tick(transform,hunter,started && !CinematicChapterReveal.IsPlaying && !movement.IsDodging))return;
+        var clip=contacts.Sample(prologue);
+        if(clip)effects.PlayOneShot(clip,(++stride & 1)==0 ? .39f : .35f);
     }
 
     void PlayerHit() => effects.PlayOneShot(damage,.44f);
@@ -86,10 +118,7 @@ public sealed class DemoRegionalAudio : MonoBehaviour
     void OnDestroy()
     {
         if(health)health.Damaged-=PlayerHit;
-        if(ambience)Destroy(ambience.clip);
-        if(score)Destroy(score.clip);
-        if(footstep)Destroy(footstep);
-        if(damage)Destroy(damage);
+        ReleaseClips();
     }
 }
 
@@ -98,7 +127,7 @@ public sealed class DemoAudioControl : MonoBehaviour
     float messageUntil;
     void Update()
     {
-        if(!Input.GetKeyDown(KeyCode.M))return;
+        if(!Input.GetKeyDown(KeyCode.M) || !DemoPauseMenu.IsOpen)return;
         ToggleMute();
         messageUntil=Time.unscaledTime+2.2f;
     }
@@ -106,16 +135,17 @@ public sealed class DemoAudioControl : MonoBehaviour
     internal static void ToggleMute()
     {
         AudioListener.volume=AudioListener.volume>.5f ? 0 : 1;
-        PlayerPrefs.SetInt("DemoMuted",AudioListener.volume>0?0:1);
+        if (!RunStorage.Isolated) PlayerPrefs.SetInt("DemoMuted",AudioListener.volume>0?0:1);
     }
 
     void OnGUI()
     {
-        if(Time.unscaledTime>=messageUntil)return;
+        if(Time.unscaledTime>=messageUntil && AudioListener.volume>0)return;
+        if(DemoPauseMenu.IsOpen)return;
         var style=StoryUi.Text(19);
         if(CourtyardText.Chinese)style.font=CourtyardText.ChineseFont;
         bool muted=AudioListener.volume==0;
         GUI.Label(new Rect(Screen.width-210,75,186,32),muted ?
-            CourtyardText.Get("M  Sound muted","M  已静音") : CourtyardText.Get("M  Sound on","M  声音开启"),style);
+            CourtyardText.Get("M  Sound muted","已静音 · M 开启声音") : CourtyardText.Get("M  Sound on","M  声音开启"),style);
     }
 }

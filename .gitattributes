@@ -62,3 +62,4 @@
 "VampireHunter_Project/Assets/Demo/Characters/HoodedRogueReview/ZombiePack/Ch10_nonPBR.fbx" filter=lfs diff=lfs merge=lfs -text
 "VampireHunter_Project/Assets/Demo/Environment/TerracedVillage/Texture_build_building_01_a.tif" filter=lfs diff=lfs merge=lfs -text
 "VampireHunter_Project/Assets/Demo/Environment/TerracedVillage/Texture_wood_tiled_01_n.tif" filter=lfs diff=lfs merge=lfs -text
+"VampireHunter_Project/Assets/Demo/LibraryConnection/Courtyard_LibraryHall.unity" filter=lfs diff=lfs merge=lfs -text

@@ -117,6 +117,24 @@ namespace VampireCombatTest
             HumanBodyBones.LeftHand, HumanBodyBones.RightHand, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
             HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm };
         int windowIndex = -1, attackEpoch;
+        AudioSource bladeSource;
+        bool equipSoundPlayed;
+        int swingIndex;
+        void BladeCue(string cue)
+        {
+            if (!player || gameObject.scene.name == DemoChapterRun.CryptScene) return;
+            if (!bladeSource)
+            {
+                bladeSource = gameObject.AddComponent<AudioSource>();
+                bladeSource.playOnAwake = false;
+                bladeSource.spatialBlend = 0;
+                bladeSource.priority = 48;
+            }
+            var clip = Resources.Load<AudioClip>("Sfx/Blade/" + cue);
+            if (!clip) { Debug.LogError("Missing blade sound " + cue); return; }
+            bladeSource.PlayOneShot(clip, .84f);
+            if (RunStorage.Isolated) Debug.Log("BLADE " + cue + " phase=" + motion.SourcePhase + " playing=" + bladeSource.isPlaying);
+        }
         int normalNext;
         float normalUntil;
         readonly HashSet<CombatFighter> struck = new HashSet<CombatFighter>();
@@ -137,7 +155,12 @@ namespace VampireCombatTest
             bool wasAlive = Alive;
             float previous = health;
             health = Mathf.Clamp(hp, 0, maxHealth);
-            if (health < previous) { LastDamageAt = Time.time; Damaged?.Invoke(attacker, previous - health); }
+            if (health < previous)
+            {
+                LastDamageAt = Time.time;
+                CombatPresence.Hit(transform, attacker?attacker.transform:null, previous-health, previous-health>=18, health<=0, !player);
+                Damaged?.Invoke(attacker, previous - health);
+            }
             if (wasAlive && health <= 0)
             {
                 State = CombatState.Dead; ChapterAction = false; hasControl = false;
@@ -275,7 +298,7 @@ namespace VampireCombatTest
         {
             if (player && weapon && !weapon.equipped && command != CombatCommand.Equip && command != CombatCommand.Roll)
             {
-                State = CombatState.Draw; clock = 0;
+                equipSoundPlayed = false; State = CombatState.Draw; clock = 0;
                 motion.Play("Mixamo Draw Sword"); queued = command;
                 queuedUntil = Time.time + motion.Duration + .3f; return true;
             }
@@ -284,7 +307,7 @@ namespace VampireCombatTest
                 if (!weapon) return false;
                 if (weapon.equipped && arena.HasThreat(7)) { Tell("Enemies nearby"); return false; }
                 Interrupt(); clock = 0;
-                State = weapon.equipped ? CombatState.Sheathe : CombatState.Draw;
+                equipSoundPlayed = false; State = weapon.equipped ? CombatState.Sheathe : CombatState.Draw;
                 motion.Play(weapon.equipped ? "Mixamo Sheathe Sword" : "Mixamo Draw Sword");
                 ActionsStarted++; return true;
             }
@@ -332,6 +355,7 @@ namespace VampireCombatTest
             motion.Play(definition.motion, .08f, definition.from, definition.to, definition.speed);
             if(normal){normalNext=definition.id=="light0"?1:0;normalUntil=Time.time+motion.Duration+.65f;}
             previousPhase = 0; ActionsStarted++;
+            if(!player)CombatPresence.Threat(transform,beast || kind==2);
             if(beast)beast.AttackBegan(definition);
             AttackStarted?.Invoke(definition);
         }
@@ -447,6 +471,11 @@ namespace VampireCombatTest
             }
             if (State == CombatState.Draw || State == CombatState.Sheathe)
             {
+                if (!equipSoundPlayed && motion.SourcePhase >= (State == CombatState.Draw ? .43f : .81f))
+                {
+                    equipSoundPlayed = true;
+                    BladeCue(State == CombatState.Draw ? "MetalOpen" : "MetalClose");
+                }
                 if (motion.Finished)
                 { weapon.equipped = State == CombatState.Draw; SetFree(); }
             }
@@ -647,9 +676,16 @@ namespace VampireCombatTest
             {
                 var window = Attack.windows[i];
                 if (phase < window.from || previousPhase > window.to) continue;
-                if (windowIndex != i) { windowIndex = i; struck.Clear(); hasTrace = false; }
+                if (windowIndex != i)
+                {
+                    if (player) BladeCue("Swing0" + (1 + swingIndex++ % 3));
+                    windowIndex = i; struck.Clear(); hasTrace = false; }
                 Vector3 start, end;
-                if (player) { start = weapon.BladeBase; end = weapon.BladeTip; }
+                if (player)
+                {
+                    start = weapon.BladeBase; end = weapon.BladeTip;
+                    CombatPresence.Edge(start,end,false,Attack.heavy);
+                }
                 else
                 {
                     var limb = window.contact ? window.contact : motion.actor.GetBoneTransform(window.limb);
@@ -757,6 +793,7 @@ namespace VampireCombatTest
             if (!Alive || damage <= 0) return false;
             float previous = health;
             health = Mathf.Max(0, health - damage); LastDamageAt = Time.time;
+            CombatPresence.Hit(transform,attacker?attacker.transform:null,previous-health,heavy,health<=0,!player);
             Damaged?.Invoke(attacker, previous - health);
             arena.Feedback(transform.position + Vector3.up, false);
             if (health <= 0)

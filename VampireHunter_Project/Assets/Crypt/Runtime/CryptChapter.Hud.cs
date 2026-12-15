@@ -4,11 +4,11 @@ namespace VampireHunter.Crypt
     public sealed partial class CryptChapter
     {
         public const string CompactControls="LMB Strike   Hold RMB Guard   Space Dodge   R Combo   F Sword   T Torch   MMB Lock   E Interact   J Notes   Esc Pause";
-        public const string FullControls="WASD Move   /   Shift Run   /   Space Dodge   /   F Equip sword\nLMB Attack   /   R Combo   /   Hold RMB Guard   /   MMB Lock target\nE Interact   /   Hold E Absorb essence   /   Q Blood Burst   /   1 Potion   /   2 Regenerate\nTab Release/capture cursor   /   Esc Preparation & controls";
+        public const string FullControls="WASD Move   /   Shift Run   /   Space Dodge   /   F Equip sword\nLMB Attack   /   R Combo   /   Hold RMB Guard   /   MMB Lock target\nE Interact   /   Hold E Absorb essence   /   Q Blood Burst   /   1 Potion   /   2 Regenerate\nTab Release/capture cursor   /   P Prepare   /   L Loadout   /   3 Ash   /   Esc Pause";
         GUIStyle controlHintStyle,contextHintStyle;
         public string PreparationGuidance => !progress.infected?"The crypt lies beyond the library.\nInvestigate the ancient seal and search for the missing villagers.":
             progress.InCombat?"Battle in progress. Q breaks the blood shield; basic hits restore BP.\nWatch the guardian and move out of orange warnings.":
-            progress.cleared?"The ritual guardian has fallen.\nRecover the antidote fragment, speak to the survivor, then use the north exit.":
+            progress.cleared || !progress.echoAttuned || CurrentRoom == 4 ? ObjectiveText :
             "Equip Blood Burst, then use the Rune Stone to begin the ritual.\nQ breaks the blood shield; basic hits restore BP.\nMove out of orange warnings.";
         public string ObjectivePhase
         {

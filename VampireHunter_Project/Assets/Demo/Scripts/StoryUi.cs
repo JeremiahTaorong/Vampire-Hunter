@@ -59,6 +59,12 @@ public static class StoryUi
         };
         var style = subtitleStyle;
         style.font = font ? font : (CourtyardText.Chinese ? CourtyardText.ChineseFont : TextCached(26).font);
+        style.fontSize = RunStorage.LargeText ? 32 : 26;
+        if (style.fontSize > 26)
+        {
+            var content = new GUIContent(copy);
+            while (style.fontSize > 26 && style.CalcHeight(content, rect.width) > rect.height) style.fontSize--;
+        }
         style.normal.textColor = new Color(0f, 0f, 0f, .85f);
         GUI.Label(new Rect(rect.x + 1.5f, rect.y + 1.5f, rect.width, rect.height), copy, style);
         style.normal.textColor = Paper;
@@ -118,9 +124,11 @@ public static class StoryUi
         if (screen.z < 0f) return;
         float scale = 2048f / Screen.width;
         float x = screen.x * scale, y = (Screen.height - screen.y) * scale;
-        var box = new Rect(x + 35, y - 85, width, 44);
+        var text = TextCached(RunStorage.LargeText ? 24 : 21, false, false, font);
+        width = Mathf.Max(width, text.CalcSize(new GUIContent(label)).x + 28);
+        var box = new Rect(Mathf.Clamp(x + 35, 24, 2024 - width),
+            Mathf.Clamp(y - 85, 24, Screen.height * scale - 72), width, 44);
         Panel(box);
-        var text = TextCached(21, false, false, font);
         GUI.Label(new Rect(box.x + 12, box.y + 8, width - 15, 30), label, text);
         Rule(new Rect(x + 12, y - 45, 1, 45));
         Rule(new Rect(x + 12, y - 45, 24, 1));
@@ -352,7 +360,7 @@ public static class StoryUi
         float noteReserve = hasNote ? 156f : 0f;
         float bodyY = lineY + 24f;
         float bodyMaxH = modal.yMax - bottomReserve - noteReserve - bodyY - 14f;
-        GUIStyle bodyStyle = Text(23, false, false);
+        GUIStyle bodyStyle = Text(RunStorage.LargeText ? 29 : 23, false, false);
         while (bodyStyle.fontSize > 17 && bodyStyle.CalcHeight(new GUIContent(body), rightW) > bodyMaxH)
             bodyStyle.fontSize--;
         GUI.Label(new Rect(rightX, bodyY, rightW, bodyMaxH), body, bodyStyle);
@@ -366,7 +374,7 @@ public static class StoryUi
             Fill(new Rect(noteBox.x, noteBox.y, 3f, noteBox.height), Gold);
             GUIStyle nLabel = Text(16, false, true);
             GUI.Label(new Rect(noteBox.x + 18f, noteBox.y + 12f, noteBox.width - 30f, 24f), noteLabel, nLabel);
-            GUIStyle nBody = Text(19, false, false);
+            GUIStyle nBody = Text(RunStorage.LargeText ? 24 : 19, false, false);
             nBody.normal.textColor = new Color(0.84f, 0.81f, 0.74f, 0.92f);
             float nAvail = noteBox.height - 46f;
             while (nBody.fontSize > 15 && nBody.CalcHeight(new GUIContent(noteText), noteBox.width - 32f) > nAvail)

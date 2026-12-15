@@ -63,8 +63,8 @@ namespace VampireHunter.Crypt
             if(!progress.infected)return CourtyardText.Get("Descend into the crypt. Investigate the ancient seal.","深入地下墓穴，调查古代血印。");
             if(!progress.echoAttuned)return CourtyardText.Get("Already infected. Follow the pulsing veins back to the old hunter seal.","已被血源感染，沿搏动的血脉返回调查旧猎人封印。");
             if(!progress.cleared && CurrentRoom==4 && !(setPieces && setPieces.PassageOpening))
-                return CourtyardText.Get("The northern passage is open. Continue north to 05 and prepare for the guardian.","北侧通道已开启，继续向北前往 05 战前准备区迎战守卫。");
-            return ObjectiveText.Replace('\n', ' ');
+                return CourtyardText.Get("The northern passage is open. Head north to the ritual hall.","北侧通道已开启，穿过北门，前往血祭大厅。");
+            return CryptText.T(ObjectiveText).Replace('\n', ' ');
         }
 
         public string ObjectiveText
@@ -74,7 +74,7 @@ namespace VampireHunter.Crypt
                 if (!progress.infected) return "Follow the disturbed tombs. Investigate the ancient blood seal.";
                 if (!progress.echoAttuned) return "Follow the pulsing veins back to the old hunter seal.";
                 if (setPieces && setPieces.PassageOpening) return "Follow the lit torches toward the opening north gate.";
-                if (CurrentRoom == 4) return "Cross the north gate.\nEnter the ritual hall (05).";
+                if (CurrentRoom == 4) return "Cross the north gate.\nEnter the ritual hall.";
                 if (progress.InCombat)
                 {
                     if (elite && !elite.Shielded) return "Shield down: attack now.\nMove out of orange warnings.";
@@ -83,12 +83,12 @@ namespace VampireHunter.Crypt
                 if (!progress.cleared)
                 {
                     if (!InBattlePreparationArea) return "Go to the preparation area at the hall entrance.";
-                    if (!progress.burstEquipped && !progress.Fallen) return "Open Preparation (Esc).\nEquip Blood Burst.";
-                    return "Use the Rune Stone or Preparation (Esc) to begin the ritual fight.";
+                    if (!progress.burstEquipped && !progress.Fallen) return "Open Preparation [P].\nEquip Blood Burst.";
+                    return "Use the Rune Stone or Preparation [P] to begin the ritual fight.";
                 }
                 if (!progress.fragment) return "Recover the antidote fragment from the altar.";
                 if (!progress.survivorHeard) return "Speak to the survivor on the right.";
-                return "Follow the north passage to finish the playtest.";
+                return "Follow the north passage to the ruined chapel.";
             }
         }
 

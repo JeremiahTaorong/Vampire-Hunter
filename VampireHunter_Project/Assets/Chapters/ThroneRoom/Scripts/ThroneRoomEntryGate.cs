@@ -7,6 +7,8 @@ namespace VampireHunter.Finale
 public sealed class ThroneRoomEntryGate : MonoBehaviour
 {
     [SerializeField] Transform leftLeaf, rightLeaf;
+    [SerializeField] Transform terrace;
+    internal Transform Terrace => terrace;
     [SerializeField] Quaternion closedRotation;
     [SerializeField] BoxCollider barrier;
 
@@ -89,8 +91,20 @@ public sealed class ThroneRoomEntryGate : MonoBehaviour
     {
         leftOpen = left;
         rightOpen = right;
-        leftLeaf.localRotation = Quaternion.AngleAxis(OpenAngle * leftOpen, Vector3.up) * closedRotation;
-        rightLeaf.localRotation = Quaternion.AngleAxis(-OpenAngle * rightOpen, Vector3.up) * closedRotation;
+        OrientLeaves(left, right);
+    }
+
+    // The final shot looks through the same doors that seal the arena. Only pose
+    // the leaves. Do not change the barrier, the lock state or the saved checkpoint.
+    internal void ShowDawnExit(bool open)
+    {
+        OrientLeaves(open ? 1f : leftOpen, open ? 1f : rightOpen);
+    }
+
+    void OrientLeaves(float left, float right)
+    {
+        leftLeaf.localRotation = Quaternion.AngleAxis(OpenAngle * left, Vector3.up) * closedRotation;
+        rightLeaf.localRotation = Quaternion.AngleAxis(-OpenAngle * right, Vector3.up) * closedRotation;
     }
 
     void UpdateBarrier() => barrier.enabled = closed || Mathf.Min(leftOpen, rightOpen) < 0.79f;

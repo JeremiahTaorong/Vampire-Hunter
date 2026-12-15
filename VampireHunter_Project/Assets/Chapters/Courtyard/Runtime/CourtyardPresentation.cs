@@ -5,10 +5,9 @@ public static class CourtyardText
 {
     static Font chineseFont;
     public static Font ChineseFont => chineseFont ? chineseFont : (chineseFont =
-        Font.CreateDynamicFontFromOSFont(new[] {"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC"}, 28));
-    static bool chinese = true;
-    public static bool Chinese => chinese;
-    public static void ToggleLanguage() => chinese = !chinese;
+        Resources.Load<Font>("Fonts/NotoSansSC-Regular") ?? Font.CreateDynamicFontFromOSFont(new[] {"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC"}, 28));
+    public static bool Chinese => Room06Localization.Chinese;
+    public static void ToggleLanguage() => Room06Localization.SetLanguage(!Chinese);
     public static string Get(string english, string chinese) => Chinese ? chinese : english;
     public static string Silver => Get("Three clean gouges in the limestone, spaced a hand's breadth apart. Only an Order silver blade bites stone like that without rolling its edge. Elias fought something inside this chapel.",
         "石灰岩上三道利落的刻痕，间距正好一掌宽。只有教团的银刃能咬进石面而不卷刃。Elias Voss 曾在这座礼拜堂里交过手。");
@@ -64,7 +63,7 @@ public sealed class CourtyardPresentation : MonoBehaviour
         if (!chapter.State.courtyardIntroSeen)
         {
             bool playMontage = owner.libraryConnection && owner.libraryConnection.IsFormal &&
-                !chapter.State.cleared && PlayerPrefs.GetInt("Room01.ReduceMotion") == 0;
+                !chapter.State.cleared && !RunStorage.ReducedMotion;
             CinematicChapterReveal.Begin(gameObject, "THE ABANDONED COURTYARD", "CHAPTER I", CompleteIntro,
                 playMontage ? chapter : null);
         }
@@ -132,13 +131,15 @@ public sealed class CourtyardPresentation : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.F8)) CourtyardText.ToggleLanguage();
         if (Input.GetKeyDown(KeyCode.F9))
         {
-            PlayerPrefs.SetInt("Room01.LargeText", 1 - PlayerPrefs.GetInt("Room01.LargeText"));
-            Notify("Text size changed", "文字大小已调整", 2f);
+            RunStorage.LargeText = !RunStorage.LargeText;
+            if (RunStorage.LargeText) Notify("Larger reading text", "已放大勘验文字和字幕", 2f);
+            else Notify("Standard reading text", "已恢复标准勘验文字和字幕", 2f);
         }
         if (Input.GetKeyDown(KeyCode.F10))
         {
-            PlayerPrefs.SetInt("Room01.ReduceMotion", 1 - PlayerPrefs.GetInt("Room01.ReduceMotion"));
-            Notify("Camera motion preference saved", "镜头动态设置已保存", 2f);
+            RunStorage.ReducedMotion = !RunStorage.ReducedMotion;
+            if (RunStorage.ReducedMotion) Notify("Reduced chapter camera motion", "已减少章节入场镜头移动", 2f);
+            else Notify("Full chapter camera motion", "已恢复章节入场镜头移动", 2f);
         }
         if (!taughtHoly && chapter.CombatActive && chapter.thrall && !chapter.thrall.IsAlive && chapter.beast.IsAlive)
         {
@@ -164,7 +165,7 @@ public sealed class CourtyardPresentation : MonoBehaviour
     static bool Next() => Input.GetKeyDown(KeyCode.E) || Input.GetKeyDown(KeyCode.Return) ||
         Input.GetKeyDown(KeyCode.KeypadEnter);
 
-    void ContinueReading()
+    internal void ContinueReading()
     {
         if (panel == Panel.Evidence) Open(Panel.Runes);
         else Close();
@@ -218,7 +219,8 @@ public sealed class CourtyardPresentation : MonoBehaviour
         var clone = Instantiate(source, cluePreviewPivot);
         clone.name = "Clue specimen";
         clone.transform.localPosition = Vector3.zero;
-        clone.transform.rotation = targetPanel == Panel.Tally ? Quaternion.Euler(-45f, 25f, 0f) : Quaternion.Euler(10f, 20f, 0f);
+        clone.transform.rotation = targetPanel == Panel.Tally ? Quaternion.Euler(13f, -15f, -5f) :
+            targetPanel == Panel.Runes ? Quaternion.Euler(6f, -17f, -3f) : Quaternion.Euler(9f, 14f, 0f);
         clone.transform.localScale = source.transform.lossyScale;
         foreach (var m in clone.GetComponentsInChildren<MonoBehaviour>(true)) m.enabled = false;
         foreach (var c in clone.GetComponentsInChildren<Collider>(true)) c.enabled = false;
@@ -336,7 +338,7 @@ public sealed class CourtyardPresentation : MonoBehaviour
         noticeUntil = Time.unscaledTime + seconds;
     }
 
-    string InteractionLabel(CourtyardInteraction.Kind kind)
+    internal string InteractionLabel(CourtyardInteraction.Kind kind)
     {
         switch (kind)
         {
@@ -347,13 +349,16 @@ public sealed class CourtyardPresentation : MonoBehaviour
             case CourtyardInteraction.Kind.LibraryDoor:
                 if (!chapter.LibraryOpen) return T("Try the library doors", "查看图书馆大门");
                 return T("Open the library doors", "推开图书馆大门");
-            default: return T("Return to the ridge road", "返回山脊林路");
+            case CourtyardInteraction.Kind.ReturnDoor: return T("Return to the ridge road", "返回山脊林路");
+            case CourtyardInteraction.Kind.CureFragment: return T("Take cure fragment", "拾取解药碎片");
+            case CourtyardInteraction.Kind.PurificationRelic: return T("Take consecrated ash", "拾取洁净圣灰");
+            default: return T("Interact", "互动");
         }
     }
 
     void OnGUI()
     {
-        if (!chapter || CinematicChapterReveal.IsPlaying || InHall || FieldNotesJournal.IsOpen || DemoPauseMenu.IsOpen) return;
+        if (DemoGameplayGate.Traveling || !chapter || CinematicChapterReveal.IsPlaying || InHall || FieldNotesJournal.IsOpen || DemoPauseMenu.IsOpen) return;
         var matrix = GUI.matrix;
         int depth = GUI.depth;
         float scale = Screen.width / 2048f;
@@ -383,12 +388,13 @@ public sealed class CourtyardPresentation : MonoBehaviour
                     chapter.libraryConnection && chapter.libraryConnection.IsContinuous && !chapter.RequiresLibraryDoorInteraction
                     ? T("Walk into the library", "走进图书馆")
                     : "[ E ]  " + InteractionLabel(kind);
-                StoryUi.InteractionPrompt(movement.viewCamera, chapter.Nearby.transform.position + Vector3.up * .6f, label,
-                    290f, CourtyardText.Chinese ? CourtyardText.ChineseFont : null);
+                bool relic = kind == CourtyardInteraction.Kind.CureFragment || kind == CourtyardInteraction.Kind.PurificationRelic;
+                StoryUi.InteractionPrompt(movement.viewCamera, chapter.Nearby.transform.position + Vector3.up * (relic ? 1.05f : .6f), label,
+                    relic ? 350f : 290f, CourtyardText.Chinese ? CourtyardText.ChineseFont : null);
             }
         }
         if (panel == Panel.None && Time.unscaledTime < noticeUntil)
-            GUI.Label(new Rect(324, Screen.height / scale - 125, 1400, 48), notice, TextStyle(StoryUi.Text(24, true)));
+            GUI.Label(new Rect(324, Screen.height / scale - 138, 1400, 78), notice, StoryUi.Text(RunStorage.LargeText ? 28 : 24, true));
         GUI.matrix = matrix;
         GUI.depth = depth;
     }

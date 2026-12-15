@@ -23,7 +23,7 @@ public static class Room06Localization
         get
         {
             var directory = Environment.GetEnvironmentVariable("ROOM06_SAVE_DIRECTORY");
-            return Path.Combine(string.IsNullOrWhiteSpace(directory) ? Application.persistentDataPath : directory,
+            return Path.Combine(string.IsNullOrWhiteSpace(directory) ? RunStorage.Root : directory,
                 "room06-settings.json");
         }
     }

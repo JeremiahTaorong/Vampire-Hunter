@@ -77,8 +77,36 @@ public sealed class CourtyardRegionLink : MonoBehaviour
     {
         GetComponent<DemoMovement>().TakeManualControl();
         loading = true;
-        SceneManager.LoadSceneAsync(Destination);
+        var transit=SceneManager.LoadSceneAsync(Destination);
+        if(transit==null){loading=false;return;}
+        DemoGameplayGate.Traveling=true;
+        transit.completed+=_=>{DemoGameplayGate.Traveling=false;DemoGameplayGate.DrainInput();};
+        ChapterPassage.Cross(transit,1);
     }
 
-    void OnGUI(){if(IsAvailable && !PrologueNarrative.BlocksInput && !EvidenceInspection.IsOpen && NearDoor())GUI.Box(new Rect(Screen.width/2-170,Screen.height-115,340,35),overlookExit ? "E — Push through the castle gates" : "E — Follow the ridge trail into the courtyard");}
+    GUIStyle arrivalPrompt;
+    void OnGUI()
+    {
+        if (loading || !IsAvailable || PrologueNarrative.BlocksInput || EvidenceInspection.IsOpen ||
+            DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || !NearDoor()) return;
+        if (arrivalPrompt == null)
+        {
+            arrivalPrompt = StoryUi.Text(21, true);
+            arrivalPrompt.alignment = TextAnchor.MiddleCenter;
+            arrivalPrompt.normal.textColor = new Color(.97f,.91f,.80f);
+            if (CourtyardText.Chinese) arrivalPrompt.font = CourtyardText.ChineseFont;
+        }
+        string prompt = loading ? CourtyardText.Get("Entering the courtyard…", "正在进入庭院……") :
+            overlookExit ? CourtyardText.Get("E   ·   Open the castle gates", "E   ·   推开城堡大门") :
+            CourtyardText.Get("E   ·   Follow the ridge into the courtyard", "E   ·   沿山脊进入庭院");
+        Matrix4x4 previous = GUI.matrix;
+        float scale = Mathf.Min(Screen.width/1440f, Screen.height/810f);
+        GUI.matrix = previous * Matrix4x4.TRS(new Vector3(Screen.width*.5f, Screen.height-111*scale,0),
+            Quaternion.identity, Vector3.one*scale);
+        float width = Mathf.Max(248f, arrivalPrompt.CalcSize(new GUIContent(prompt)).x + 52);
+        StoryUi.Fill(new Rect(-.5f*width,-24,width,48),new Color(.024f,.019f,.023f,.9f));
+        StoryUi.Fill(new Rect(-.5f*width,-24,width,1),new Color(.75f,.60f,.39f,.71f));
+        GUI.Label(new Rect(-.5f*width,-24,width,48),prompt,arrivalPrompt);
+        GUI.matrix = previous;
+    }
 }

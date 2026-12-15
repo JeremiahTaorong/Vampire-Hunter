@@ -24,12 +24,12 @@ namespace VampireHunter.Crypt
         public CryptSetPieces setPieces;
         public CryptPerception perception;
         public bool autoLoad = true;
-        public string Notice { get; private set; } = "深入地下墓穴，调查古代血印。";
+        string notice; public string Notice { get => notice ?? CourtyardText.Get("Explore the crypt and inspect the ancient seal.","深入地下墓穴，调查古代血印。"); private set => notice=value; }
         public string Action { get; private set; }
         public bool ModalOpen => modalTitle != null;
         public bool CompletionOpen { get; private set; }
         public bool PreparationOpen => menu;
-        int CurrentRoom => progress.echoAttuned && transform.position.z > 33.5f ? 5 : 4;
+        internal int CurrentRoom => progress.echoAttuned && transform.position.z > 33.5f ? 5 : 4;
         public bool InBattlePreparationArea
         {
             get
@@ -54,7 +54,7 @@ namespace VampireHunter.Crypt
         public void SetMotionInspection(bool value){InspectingMotion=value;ApplyPause();}
         float presentationProgress=-1;
         public float ActionProgress => string.IsNullOrEmpty(Action)?0:Action=="Infection" && presentationProgress>=0?presentationProgress:Mathf.Clamp01((Time.time-actionStarted)/Mathf.Max(.01f,actionDuration));
-        public bool BlocksActions => SessionBlocked || DemoGameplayGate.WorldBlocked || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || CinematicChapterReveal.BlocksInput || CryptEntranceCinematic.BlocksInput || !string.IsNullOrEmpty(Action) || ModalOpen || menu || EvidenceInspection.IsOpen;
+        public bool BlocksActions => SessionBlocked || DemoGameplayGate.WorldBlocked || DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || SkillLoadoutOverlay.BlocksInput || CinematicChapterReveal.BlocksInput || CryptEntranceCinematic.BlocksInput || !string.IsNullOrEmpty(Action) || ModalOpen || menu || EvidenceInspection.IsOpen;
         public bool BurstReady => Time.time >= burstReadyAt;
         public Vector3 Aim { get; set; }
         DemoMovement movement;
@@ -70,6 +70,7 @@ namespace VampireHunter.Crypt
         bool doubleBreak;
         bool released, menu;
         string modalTitle, modalText;
+        internal string ModalTitle => modalTitle;
         Texture2D backdrop;
         GUIStyle titleStyle, textStyle, smallStyle;
         readonly Color gold = new Color(.8f,.66f,.4f), red = new Color(.72f,.15f,.19f);
@@ -85,11 +86,12 @@ namespace VampireHunter.Crypt
 #endif
             }
         }
-        public string SaveDirectory => string.IsNullOrEmpty(saveDirectoryOverride) ? Path.Combine(string.IsNullOrEmpty(saveRootOverride)?Path.Combine(Application.persistentDataPath,"CryptPrototype"):saveRootOverride,DevelopmentSession?"Development":"") : saveDirectoryOverride;
+        public string SaveDirectory => string.IsNullOrEmpty(saveDirectoryOverride) ? Path.Combine(string.IsNullOrEmpty(saveRootOverride)?Path.Combine(RunStorage.Root,"CryptPrototype"):saveRootOverride,DevelopmentSession?"Development":"") : saveDirectoryOverride;
         string SavePath => Path.Combine(SaveDirectory,"crypt-v1.json");
 
         void Start()
         {
+            CryptVault.Install();
             movement = GetComponent<DemoMovement>(); health = GetComponent<DemoHealth>(); agent = GetComponent<NavMeshAgent>();
             movement.NavigationFailed+=OnNavigationFailed;
             CryptEffects.Template=pulseMaterial;
@@ -100,15 +102,42 @@ namespace VampireHunter.Crypt
             bool loaded = autoLoad && Load();
             if (autoLoad && CourtyardSave.HasSelectedRun)
                 RestoreFromRun(loaded);
+            if (autoLoad && CourtyardSave.HasSelectedRun && !SaveRecoveryRequired && progress.cleared)
+            {
+                var inventory = UnifiedGameState.LoadCurrent();
+                if (progress.fragment && inventory.ClaimRelic(UnifiedGameState.RitualVial)) UnifiedGameState.SaveCurrent();
+                progress.fragment |= inventory.fragmentCrypt;
+            }
             SyncPresentationStore();
             health.RestoreChapterHealth(progress.savedHP);
             ApplyWorld();
-            if (autoLoad) RestoreSavedLocation();
+            // Only an active journey overrides a checkpoint. Continue and retries
+            // restore the saved room even when the last exit was through a door.
+            if (autoLoad)
+            {
+                if (ChapterPassage.Descending && !SaveRecoveryRequired) Warp(preInfectionSpawn.position);
+                else if (ChapterPassage.FromChapel && progress.cleared && !SaveRecoveryRequired)
+                {
+                    transform.rotation=Quaternion.Euler(0,180,0);
+                    var gate=FindInteractableTransform("exit");
+                    Vector3 arrival=gate ? gate.position : new Vector3(0,0,60.55f);
+                    arrival.y=preparationSpawn.position.y;
+                    Warp(arrival+Vector3.back*2.3f);
+                }
+                else RestoreSavedLocation();
+            }
             BuildSouthEntranceDoor();
             if (fragmentObject)
             {
                 foreach (var r in fragmentObject.GetComponentsInChildren<Renderer>(true)) r.enabled = false;
-                GothicRelicModels.CreateCureFragment(fragmentObject.transform, Vector3.zero, false, 1.15f);
+                // The placeholder is a non-uniformly scaled crystal. Keep its interaction
+                // bounds, but give the new vial a true world-space aspect ratio.
+                var vial = GothicRelicModels.CreateCureFragment(fragmentObject.transform, Vector3.zero, false, 1.05f);
+                var basis = fragmentObject.transform.lossyScale;
+                vial.transform.localScale = new Vector3(1.05f / Mathf.Max(.001f, Mathf.Abs(basis.x)),
+                    1.05f / Mathf.Max(.001f, Mathf.Abs(basis.y)), 1.05f / Mathf.Max(.001f, Mathf.Abs(basis.z)));
+                var view = fragmentObject.GetComponent<CryptInteractionView>() ?? fragmentObject.AddComponent<CryptInteractionView>();
+                view.visual = vial;
             }
             if (essenceVisual)
             {
@@ -116,17 +145,22 @@ namespace VampireHunter.Crypt
                 foreach (var l in essenceVisual.GetComponentsInChildren<Light>(true)) l.enabled = false;
                 guardianEssenceFx = GothicBloodEssence.Create(essenceVisual.transform, Vector3.zero, true, 1.15f);
             }
-            if (!progress.infected && progress.checkpoint == 0)
+            // The full crypt scene owns its own tracked, skippable entrance. Only
+            // preview scenes without that presenter need a separate entrance.
+            var sequence = movement.viewCamera ? movement.viewCamera.GetComponent<CryptCinematics>() : null;
+            if (!progress.infected && progress.checkpoint == 0 && !sequence)
             {
-                CinematicChapterReveal.Begin(gameObject, "地下墓穴", "第三章", () =>
-                {
-                    CryptEntranceCinematic.Begin(this);
-                });
+                CryptEntranceCinematic.Begin(this);
+                CinematicChapterReveal.BeginOverScene(gameObject, CourtyardText.Get("THE CRYPT","地下墓穴"),
+                    CourtyardText.Get("CHAPTER III","第三章"));
             }
+            FieldNotesJournal.Ensure().Record("room04.arrival");
             if (progress.infected) FieldNotesJournal.Ensure().Record("room04.seal");
             if (progress.echoAttuned) FieldNotesJournal.Ensure().Record("room04.echo");
             if (progress.foundCloth) FieldNotesJournal.Ensure().Record("room04.cloth");
             if (progress.foundChains) FieldNotesJournal.Ensure().Record("room04.chains");
+            if (progress.resumeRoom == 5 || progress.cleared) FieldNotesJournal.Ensure().Record("room05.arrival");
+            if (progress.cleared) FieldNotesJournal.Ensure().Record("room05.cleared");
             if (progress.fragment) FieldNotesJournal.Ensure().Record("room05.fragment");
             if (progress.survivorHeard) FieldNotesJournal.Ensure().Record("room05.witness");
             Notice=ProgressNotice();
@@ -136,10 +170,10 @@ namespace VampireHunter.Crypt
         {
             var run = CourtyardSave.Read();
             var departure = DemoChapterRun.Arrival(run.resumeChapter);
-            if (!loaded && !SaveRecoveryRequired)
+            if ((!loaded || ChapterPassage.Descending) && !SaveRecoveryRequired)
             {
                 progress.savedHP = run.hp;
-                progress.committedC = run.hiddenCommittedC;
+                if (!loaded) progress.committedC = run.hiddenCommittedC;
             }
             if (departure == null || SaveRecoveryRequired || (run.resumeChapter != 4 && run.resumeChapter != 5)) return;
             progress.savedHP = Mathf.Clamp(departure.hp, 1, 100);
@@ -167,49 +201,37 @@ namespace VampireHunter.Crypt
         {
             var boundary = GameObject.Find("Return to library");
             if (!boundary) return;
-            foreach (var r in boundary.GetComponentsInChildren<Renderer>(true))
-                r.enabled = false;
             if (boundary.transform.Find("GothicSouthDoor")) return;
-
+            var kit = FindObjectOfType<CryptUtilityPropSet>();
+            if (!kit || !kit.exitDoor) return;
+            // Use only the meshes and materials of the corresponding north arch.
+            // The original interaction marker retains its range, scripts and scale.
             var root = new GameObject("GothicSouthDoor").transform;
-            root.SetParent(boundary.transform, false);
-            root.localPosition = Vector3.zero;
-            root.localRotation = Quaternion.identity;
-
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            Material MakeMat(Color c, float smooth)
+            root.SetPositionAndRotation(new Vector3(0,.025f,.24f),Quaternion.Euler(0,180,0));
+            root.SetParent(boundary.transform,true);
+            foreach (var source in kit.exitDoor.GetComponentsInChildren<MeshFilter>(true))
             {
-                var m = new Material(shader) { color = c };
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-                return m;
+                if (!source.sharedMesh || !source.TryGetComponent(out MeshRenderer renderer)) continue;
+                var piece = new GameObject(source.name).transform;
+                piece.SetParent(root,false);
+                piece.localPosition = kit.exitDoor.transform.InverseTransformPoint(source.transform.position);
+                piece.localRotation = Quaternion.Inverse(kit.exitDoor.transform.rotation)*source.transform.rotation;
+                piece.localScale = source.transform.lossyScale;
+                piece.gameObject.AddComponent<MeshFilter>().sharedMesh=source.sharedMesh;
+                piece.gameObject.AddComponent<MeshRenderer>().sharedMaterials=renderer.sharedMaterials;
             }
-            var stone = MakeMat(new Color(.17f, .16f, .18f), .18f);
-            var oak = MakeMat(new Color(.16f, .10f, .07f), .22f);
-            var iron = MakeMat(new Color(.11f, .11f, .13f), .55f);
-
-            void Part(string n, Vector3 pos, Vector3 scale, Material m)
+            if(root.childCount==0){Destroy(root.gameObject);return;}
+            if(boundary.TryGetComponent(out MeshRenderer marker))marker.enabled=false;
+            if(Camera.main && Camera.main.TryGetComponent(out DemoCamera orbit))
             {
-                var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                go.name = n;
-                var col = go.GetComponent<Collider>();
-                if (col) Destroy(col);
-                go.transform.SetParent(root, false);
-                go.transform.localPosition = pos;
-                go.transform.localScale = scale;
-                var mr = go.GetComponent<Renderer>();
-                if (mr) mr.sharedMaterial = m;
+                orbit.SetPassagePlane(root,4.2f);
+                orbit.SetPassagePlane(kit.exitDoor.transform,3.2f);
             }
-
-            // Stone archway pillars + lintel + closed double oak doors with iron bands
-            Part("LeftPillar", new Vector3(-1.45f, 1.8f, 0f), new Vector3(.55f, 3.6f, .65f), stone);
-            Part("RightPillar", new Vector3(1.45f, 1.8f, 0f), new Vector3(.55f, 3.6f, .65f), stone);
-            Part("ArchLintel", new Vector3(0f, 3.55f, 0f), new Vector3(3.6f, .65f, .72f), stone);
-            Part("LeftDoorLeaf", new Vector3(-.60f, 1.62f, 0f), new Vector3(1.16f, 3.24f, .18f), oak);
-            Part("RightDoorLeaf", new Vector3(.60f, 1.62f, 0f), new Vector3(1.16f, 3.24f, .18f), oak);
-            Part("IronBandLow", new Vector3(0f, .85f, 0f), new Vector3(2.34f, .11f, .22f), iron);
-            Part("IronBandHigh", new Vector3(0f, 2.35f, 0f), new Vector3(2.34f, .11f, .22f), iron);
-            Part("CenterSeam", new Vector3(0f, 1.62f, 0f), new Vector3(.06f, 3.24f, .23f), iron);
+            var lamp=new GameObject("Light left on the stair").AddComponent<Light>();
+            lamp.transform.SetParent(root,false);
+            lamp.transform.localPosition=new Vector3(.97f,1.86f,-1);
+            lamp.type=LightType.Point;lamp.range=4.2f;lamp.intensity=4.8f;lamp.color=new Color(1,.57f,.31f);
+            lamp.shadows=LightShadows.None;
         }
 
         bool TravelTo(int chapter)
@@ -255,7 +277,12 @@ namespace VampireHunter.Crypt
             }
             if (BlocksActions) return;
             int room=CurrentRoom;
-            if(!progress.InCombat && progress.resumeRoom!=room){progress.resumeRoom=room;Save();}
+            if(!progress.InCombat && progress.resumeRoom!=room)
+            {
+                progress.resumeRoom=room;
+                if (room == 5) FieldNotesJournal.Ensure().Record("room05.arrival");
+                Save();
+            }
             if (progress.infected && !progress.cleared && transform.position.z > 23 && progress.checkpoint < 1) { progress.checkpoint = 1; Save(); }
         }
         void BeginAction(string name, float release, float duration)
@@ -365,7 +392,7 @@ namespace VampireHunter.Crypt
         {
             if (!progress.infected) return;
             progress.GainBP(6);
-            Notice = "完美闪避！血能 +6 BP。";
+            Notice = CourtyardText.Get("Perfect dodge! +6 BP.","完美闪避！血能 +6 BP。");
             Save();
         }
         public void OnPlayerDamaged()
@@ -407,7 +434,22 @@ namespace VampireHunter.Crypt
                 case "preparation": SetMenu(true); break;
                 case "start": BeginBattle(); break;
                 case "fragment":
-                    if (progress.TakeFragment()) { FieldNotesJournal.Ensure().Record("room05.fragment"); Save(); ApplyWorld(); OpenModal("ANTIDOTE FRAGMENT — 1 / 3", "A sealed vial survived beneath the ritual altar.\n\nVoss searched for a cure before he surrendered to the power. His research is incomplete: the remaining pieces lie elsewhere in the castle.\n\nThis fragment cannot cure the infection on its own."); }
+                    if (progress.TakeFragment())
+                    {
+                        var inventory = UnifiedGameState.LoadCurrent();
+                        FieldNotesJournal.Ensure().Record("room05.fragment");
+                        Save();
+                        ApplyWorld();
+                        string lead = inventory.fragmentCourtyard
+                            ? CourtyardText.Get("The seals on the two vials match. The formula is still incomplete.",
+                                "这只药瓶和庭院那一只的封印相同。配方还缺一份。")
+                            : CourtyardText.Get("The mark on the vial matches the silver cuts in the courtyard. I should look again among the ruins.",
+                                "瓶上的印记与庭院废墟里的银痕相同。也许该回那里再找一找。");
+                        if (inventory.FragmentCount == 3) lead = CourtyardText.Get("The three pieces are together.", "三份解药碎片已经集齐。");
+                        OpenModal(CourtyardText.Get("CURE FRAGMENT   ", "解药碎片   ") + inventory.CureCount,
+                            CourtyardText.Get("Beneath the altar, a sealed vial bearing Elias's mark. He was looking for a cure.\n\n",
+                                "祭坛下的密封药瓶上刻着 Elias 的印记。原来，他也曾寻找解药。\n\n") + lead + "\n\n" + CryptText.T(ObjectiveText));
+                    }
                     break;
                 case "survivor":
                     if (!progress.cleared) { Notice = "The ritual guardian is still watching."; break; }
@@ -421,9 +463,8 @@ namespace VampireHunter.Crypt
                     else
                     {
                         if (TravelTo(6)) break;
-                        OpenModal("04 / 05 COMPLETE",
-                            "Ritual guardian defeated\nAntidote fragment 1 / 3 saved\nSurvivor testimony saved\n\nYou can keep exploring the crypt. The playtest ends at this passage.");
-                        CompletionOpen = true;
+                        OpenModal(CourtyardText.Get("North passage", "北侧通道"),
+                            CourtyardText.Get("The crossing failed. Check the save and try again.", "暂时无法前往礼拜堂。请检查存档后再试。"));
                     }
                     break;
                 case "return":
@@ -446,6 +487,7 @@ namespace VampireHunter.Crypt
             if (!progress.BeginCombat()) { Notice = "Equip Blood Burst before beginning the ritual fight."; return false; }
             progress.resumeRoom = 5;
             menu = false; arenaGate.SetActive(true); elite.gameObject.SetActive(true); elite.ResetEncounter();
+            CombatPresence.Threat(elite.transform,true,true);
             ApplyPause();if(ritual)ritual.ResetEncounter();
             Notice = "Break the blood shield with Q. Basic hits restore a little BP, even against the shield.";
             Save(); return true;
@@ -478,7 +520,13 @@ namespace VampireHunter.Crypt
                 progress.hasEssencePosition=true;progress.essenceX=drop.x;progress.essenceY=drop.y;progress.essenceZ=drop.z;
                 ApplyEssencePosition();
             }
-            progress.Win(); arenaGate.SetActive(false); fragmentObject.SetActive(!progress.fragment);
+            progress.Win();
+            if (progress.cleared)
+            {
+                progress.fragment |= UnifiedGameState.LoadCurrent().fragmentCrypt;
+                FieldNotesJournal.Ensure().Record("room05.cleared");
+            }
+            arenaGate.SetActive(false); fragmentObject.SetActive(!progress.fragment);
             if(essenceVisual)essenceVisual.SetActive(!progress.essenceConsumed && !progress.essenceExpired);
             Notice = "Ritual silenced. Speak to the survivor and recover the antidote fragment."; Save();
             if(ritual)ritual.ResetEncounter();
@@ -498,7 +546,7 @@ namespace VampireHunter.Crypt
             RestoreSavedLocation();
             Save();
             Notice = returnToPreparation
-                ? "05 preparation restored. When ready, begin the ritual fight again."
+                ? CourtyardText.Get("Back at the ritual hall. Prepare to fight again.", "已返回血祭大厅。准备好后可再次挑战守卫。")
                 : "Checkpoint restored. Infection and permanent consumptions retained.";
         }
         public void SetPreset(int index)
@@ -578,7 +626,7 @@ namespace VampireHunter.Crypt
             backdrop=Application.isBatchMode?null:ScreenCapture.CaptureScreenshotAsTexture();
             ApplyPause();
         }
-        public void CloseModal() { CompletionOpen=false;modalTitle=null; modalText=null; if(backdrop) Destroy(backdrop); backdrop=null;ApplyPause(); }
+        public void CloseModal() { if(ModalOpen)GetComponent<CryptCombatDriver>()?.ReturnToView(); CompletionOpen=false;modalTitle=null; modalText=null; if(backdrop) Destroy(backdrop); backdrop=null;ApplyPause(); }
         void SetMenu(bool value)
         {
             if(value && (SessionBlocked || health.IsDead))return;
@@ -610,7 +658,7 @@ namespace VampireHunter.Crypt
         void OnGUI()
         {
             if(health && DrawSessionOverlay())return;
-            if (DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput ||
+            if (DemoPauseMenu.BlocksInput || FieldNotesJournal.BlocksInput || SkillLoadoutOverlay.BlocksInput ||
                 CinematicChapterReveal.IsPlaying || CryptEntranceCinematic.IsPlaying) return;
             if (!health || DemoPresentation.Active || EvidenceInspection.IsOpen) return;
 
@@ -627,15 +675,15 @@ namespace VampireHunter.Crypt
             {
                 meters.Add(new ChapterHudRenderer.ResourceMeter
                 {
-                    Label = $"血能  {progress.bp} / {progress.MaxBP}",
+                    Label = CourtyardText.Get("BP  ","血能  ") + $"{progress.bp} / {progress.MaxBP}",
                     Fraction = progress.bp / (float)Mathf.Max(1, progress.MaxBP),
                     Fill = new Color(.31f, .38f, .57f),
                     Track = new Color(.08f, .09f, .14f)
                 });
-                string stateTag = progress.permanentFallen ? "永久堕落" : progress.TemporaryFallen ? "临时堕落" : "已感染";
+                string stateTag = progress.permanentFallen ? CourtyardText.Get("Fallen","永久堕落") : progress.TemporaryFallen ? CourtyardText.Get("Temporary fall","临时堕落") : CourtyardText.Get("Infected","已感染");
                 meters.Add(new ChapterHudRenderer.ResourceMeter
                 {
-                    Label = $"腐化  {progress.EffectiveC} / 100 · {stateTag}",
+                    Label = CourtyardText.Get("Corruption  ","腐化  ") + $"{progress.EffectiveC} / 100 · {stateTag}",
                     Fraction = progress.EffectiveC / 100f,
                     Fill = new Color(.57f, .38f, .64f),
                     Track = new Color(.14f, .08f, .16f)
@@ -646,7 +694,7 @@ namespace VampireHunter.Crypt
             {
                 meters.Add(new ChapterHudRenderer.ResourceMeter
                 {
-                    Label = $"体力  {Mathf.CeilToInt(combat.Fighter.stamina)}",
+                    Label = CourtyardText.Get("Stamina  ","体力  ") + $"{Mathf.CeilToInt(combat.Fighter.stamina)}",
                     Fraction = combat.Fighter.stamina / 100f,
                     Fill = new Color(.38f, .58f, .43f),
                     Track = new Color(.08f, .12f, .09f)
@@ -659,17 +707,17 @@ namespace VampireHunter.Crypt
                 var burst = GetSkillStatus(CryptSkill.BloodBurst);
                 skills.Add(new ChapterHudRenderer.SkillCard
                 {
-                    Label = "Q  ·  血爆",
+                    Label = CourtyardText.Get("Q  ·  Blood Burst","Q  ·  血爆"),
                     Cooldown = burst.CooldownRemaining,
                     MaxCooldown = burst.CooldownDuration,
-                    ReadyText = progress.burstEquipped ? CryptText.T(burst.Status) : "未装备 [P 准备]",
+                    ReadyText = progress.burstEquipped ? CryptText.T(burst.Status) : CourtyardText.Get("Unequipped [P]","未装备 [P 准备]"),
                     Available = burst.Available
                 });
             }
             var potion = GetSkillStatus(CryptSkill.Potion);
             skills.Add(new ChapterHudRenderer.SkillCard
             {
-                Label = $"1  ·  药剂 ×{progress.potions}",
+                Label = CourtyardText.Get("1  ·  Potion ×","1  ·  药剂 ×") + $"{progress.potions}",
                 Cooldown = potion.CooldownRemaining,
                 MaxCooldown = potion.CooldownDuration,
                 ReadyText = CryptText.T(potion.Status),
@@ -680,7 +728,7 @@ namespace VampireHunter.Crypt
                 var regen = GetSkillStatus(CryptSkill.Regeneration);
                 skills.Add(new ChapterHudRenderer.SkillCard
                 {
-                    Label = "2  ·  血能再生",
+                    Label = CourtyardText.Get("2  ·  Regenerate BP","2  ·  血能再生"),
                     Cooldown = regen.CooldownRemaining,
                     MaxCooldown = regen.CooldownDuration,
                     ReadyText = CryptText.T(regen.Status),
@@ -791,7 +839,7 @@ namespace VampireHunter.Crypt
         {
             if (health && health.IsDead) return null;
             if (!progress.infected) return sealGlow ? sealGlow.transform : FindInteractableTransform("seal");
-            if (!progress.echoAttuned) return echoGate ? echoGate.transform : FindInteractableTransform("echo");
+            if (!progress.echoAttuned) return FindInteractableTransform("echo") ?? (echoGate ? echoGate.transform : null);
             if (CurrentRoom == 4) return preparationSpawn ? preparationSpawn : FindInteractableTransform("preparation");
             if (progress.InCombat) return elite ? elite.transform : null;
             if (!progress.cleared) return FindInteractableTransform("start") ?? preparationSpawn;
@@ -803,7 +851,7 @@ namespace VampireHunter.Crypt
         Transform FindInteractableTransform(string clueId)
         {
             foreach (var item in FindObjectsOfType<DemoInteractable>())
-                if (item && item.isActiveAndEnabled && item.clueId == clueId)
+                if (item && item.isActiveAndEnabled && (item.clueId == clueId || item.clueId == "crypt_" + clueId))
                     return item.transform;
             return null;
         }
@@ -842,8 +890,9 @@ namespace VampireHunter.Crypt
             foreach (var item in FindObjectsOfType<DemoInteractable>())
             {
                 if (!item || !item.isActiveAndEnabled) continue;
-                if (item.clueId == "crypt_return" || item.clueId == "checkpoint") continue;
-                if (IsInteractionCompleted(item.clueId)) continue;
+                var action = item.GetComponent<CryptInteractable>();
+                if (!action || action.action == "return" || action.action == "checkpoint") continue;
+                if (IsInteractionCompleted(action.action)) continue;
 
                 float dist = Vector3.Distance(transform.position, item.transform.position);
                 if (dist > 22f && item.transform != objTarget) continue;
@@ -877,12 +926,13 @@ namespace VampireHunter.Crypt
                 {
                     var d = nearby.GetComponent<DemoInteractable>();
                     if (d)
-                        StoryUi.InteractionPrompt(cam, d.transform.position + Vector3.up * .85f,
-                            "[ E ]  " + CryptText.T(d.evidenceText), 320f, CryptText.ChineseFont);
+                        StoryUi.InteractionPrompt(cam, d.transform.position + Vector3.up * (nearby.action == "fragment" ? .38f : .85f),
+                            "[ E ]  " + (nearby.action == "fragment" ? CourtyardText.Get("Take cure fragment", "拾取解药碎片") :
+                                CryptText.T(d.evidenceText)), 320f, CryptText.ChineseFont);
                 }
                 else if ((driver.EssenceNearby || Action == "Essence") && essencePoint && !progress.essenceConsumed && !progress.essenceExpired)
                 {
-                    GothicHoldPromptUi.Draw(cam, essencePoint.position, "吸收守卫精华",
+                    GothicHoldPromptUi.Draw(cam, essencePoint.position, CourtyardText.Get("Absorb guardian essence","吸收守卫精华"),
                         driver.AbsorbHoldProgress, Action == "Essence", ActionProgress, CryptText.ChineseFont);
                 }
             }

@@ -37,9 +37,11 @@ public partial class ThroneRoomDirector : MonoBehaviour
     float duelFade;
     int interactionOpenedFrame=-1,lastAdvanceFrame=-1;
     ThroneRoomCamera chapterCamera;
+    bool NeedsMistLoadout => CourtyardSave.HasSelectedRun && !FinalArenaLocked && !IsFallen &&
+        !UnifiedGameState.LoadCurrent().ActiveSlotBIsBlood();
     public bool IsAltarInteraction => lockConfirmationOpen || stage==ChapterStage.FinalDialogue || returningToCombat;
     public bool InteractionLocksPlayer => stage == ChapterStage.Defeated
-        || IsEnding || IsOpeningDialogue || IsAltarInteraction || IsAwakeningCinematic || FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.IsOpen
+        || IsEnding || IsOpeningDialogue || IsAltarInteraction || IsAwakeningCinematic || FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.BlocksInput
         || CinematicChapterReveal.BlocksInput || Time.frameCount == interactionOpenedFrame || (chapterCamera != null && chapterCamera.IsTransitioning);
     int loreCluesRead;
     string message = "The mentor waits beneath the throne.";
@@ -70,8 +72,11 @@ public partial class ThroneRoomDirector : MonoBehaviour
             var run = CourtyardSave.Read();
             var unified = UnifiedGameState.LoadCurrent();
             if (run.ritualFragment) unified.fragmentCrypt = true;
-            // Standalone Chapter 8 test defaults to 3 fragments; normal playthrough uses actual 0-3 count.
-            fragmentsCollected = run.chapterTest && unified.FragmentCount == 0 ? 3 : unified.FragmentCount;
+            fragmentsCollected = unified.FragmentCount;
+            var notes = FieldNotesJournal.Ensure();
+            notes.Record("room08.arrival");
+            foreach (var marker in FindObjectsOfType<ThroneRoomLoreMarker>())
+                if (notes.Has("room08.lore." + marker.markerId)) { marker.MarkRead(); loreCluesRead++; }
             fallenThreshold = HunterRules.FallenThreshold;
             AltarVow = unified.chapelAltarVow;
             startingPotions = Mathf.Clamp(unified.potions, 0, HunterRules.MaxPotions);
@@ -99,7 +104,11 @@ public partial class ThroneRoomDirector : MonoBehaviour
             player.ApplyFormStats(AltarVow, false, preBossPermanentFallen);
             player.potions = startingPotions;
         }
-        if (preBossPermanentFallen || startingCorruption >= fallenThreshold) startingCorruption = 100f;
+        if (preBossPermanentFallen || startingCorruption >= fallenThreshold)
+        {
+            preBossPermanentFallen = true;
+            startingCorruption = 100f;
+        }
         if (RestoreLockedFinale()) return;
         if (entryGate != null) entryGate.SetClosed(false, immediate: true);
         if (stage == ChapterStage.Preparation) BeginPreparation();
@@ -151,7 +160,7 @@ public partial class ThroneRoomDirector : MonoBehaviour
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter)) RetryDuel();
             return;
         }
-        if (FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.IsOpen) return;
+        if (FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || SkillLoadoutOverlay.BlocksInput) return;
         messageTimer -= Time.deltaTime;
 
         if(returningToCombat || Time.frameCount==interactionOpenedFrame)return;
@@ -165,23 +174,10 @@ public partial class ThroneRoomDirector : MonoBehaviour
         {
             if (!lockConfirmationOpen && !FinalArenaLocked && Input.GetKeyDown(KeyCode.L))
             {
-                var unified = UnifiedGameState.LoadCurrent();
-                unified.infected = true;
-                unified.holyWaterUnlocked = true;
-                unified.silverDashUnlocked = true;
-                unified.bloodBurstUnlocked = true;
-                unified.bloodMistUnlocked = true;
-                unified.committedC = Mathf.RoundToInt(startingCorruption);
-                unified.permanentFallen = preBossPermanentFallen;
-                if (player) unified.potions = player.potions;
-                UnifiedGameState.SaveCurrent();
-                SkillLoadoutOverlay.Ensure().Open(false, () =>
-                {
-                    startingCorruption = UnifiedGameState.LoadCurrent().committedC;
-                });
+                OpenFieldLoadout();
                 return;
             }
-            if (!lockConfirmationOpen && Input.GetKeyDown(KeyCode.Alpha3))
+            if (!lockConfirmationOpen && !FinalArenaLocked && Input.GetKeyDown(KeyCode.Alpha3))
             {
                 var unified = UnifiedGameState.LoadCurrent();
                 unified.infected = true;
@@ -189,9 +185,9 @@ public partial class ThroneRoomDirector : MonoBehaviour
                 unified.permanentFallen = preBossPermanentFallen;
                 if (unified.TryUsePurificationRelic(false, out int reduced, out string en, out string zh))
                 {
-                    startingCorruption = unified.committedC;
                     UnifiedGameState.SaveCurrent();
-                    ShowMessage(CourtyardText.Get("Purified -" + reduced + " Corruption.", "已使用洁净圣灰，清除 " + reduced + " 点腐化。"));
+                    SavePreparation();
+                    ShowMessage(unified.AshReceipt(reduced));
                 }
                 else ShowMessage(CourtyardText.Get(en, zh));
                 return;
@@ -204,6 +200,39 @@ public partial class ThroneRoomDirector : MonoBehaviour
             if(lockConfirmationOpen && Input.GetKeyDown(KeyCode.Escape))CancelAltarInspection();
             else if(lockConfirmationOpen && Input.GetKeyDown(KeyCode.E))TryBeginFinale(player);
         }
+    }
+
+    internal void OpenFieldLoadout()
+    {
+        if (stage != ChapterStage.Preparation || FinalArenaLocked || InteractionLocksPlayer) return;
+        var unified = UnifiedGameState.LoadCurrent();
+        unified.infected = true;
+        unified.holyWaterUnlocked = true;
+        unified.silverDashUnlocked = true;
+        unified.bloodBurstUnlocked = true;
+        unified.bloodMistUnlocked = true;
+        unified.committedC = Mathf.RoundToInt(startingCorruption);
+        unified.permanentFallen = preBossPermanentFallen;
+        if (player) unified.potions = player.potions;
+        UnifiedGameState.SaveCurrent();
+        SkillLoadoutOverlay.Ensure().Open(false, SavePreparation);
+    }
+
+    // Until the altar is sealed, Continue restores the arrival snapshot, not a duel checkpoint.
+    internal void SavePreparation()
+    {
+        if (FinalArenaLocked) return;
+        var bag = UnifiedGameState.LoadCurrent();
+        startingCorruption = bag.committedC;
+        if (!CourtyardSave.HasSelectedRun) return;
+        var run = CourtyardSave.Read();
+        if (run.resumeChapter != 8 || run.arrival == null) return;
+        run.arrival.committedC = bag.committedC;
+        run.arrival.purificationRelics = bag.purificationRelics;
+        run.arrival.slotAIsBlood = bag.slotAIsBlood;
+        run.arrival.slotBIsBlood = bag.slotBIsBlood;
+        run.fieldNotes = FieldNotesJournal.Ensure().ExportRecords();
+        run.Write();
     }
 
     bool CanReturnToChapel => CourtyardSave.HasSelectedRun && stage == ChapterStage.Preparation &&
@@ -300,6 +329,12 @@ public partial class ThroneRoomDirector : MonoBehaviour
             return;
         }
 
+        if (NeedsMistLoadout)
+        {
+            ShowMessage(CourtyardText.Get("Use L to equip Blood Mist Dash in slot C before sealing the arena.",
+                "按 L 打开装配，将 C 槽换为血雾冲刺，才能在决战中击破血锁。"));
+            return;
+        }
         if (!lockConfirmationOpen)
         {
             StopChapterVoice();
@@ -341,6 +376,7 @@ public partial class ThroneRoomDirector : MonoBehaviour
         if (!nearest.HasBeenRead)
         {
             nearest.MarkRead();
+            FieldNotesJournal.Ensure().Record("room08.lore." + nearest.markerId);
             loreCluesRead++;
             ShowSpokenMessage(nearest.text, nearest.title, "Lore/" + nearest.markerId);
         }
@@ -396,14 +432,19 @@ public partial class ThroneRoomDirector : MonoBehaviour
         ShowDuelOpening();
     }
 
+    internal static FinaleEnding DecideEnding(bool fallenAtAltar, bool accepted, bool fallenAtVictory, int fragments)
+    {
+        if (fallenAtAltar) return FinaleEnding.TooLate;
+        if (accepted) return FinaleEnding.Inheritance;
+        return !fallenAtVictory && fragments == 3 ? FinaleEnding.Humanity : FinaleEnding.TooLate;
+    }
+
     public void ResolveVictory()
     {
         if (stage != ChapterStage.BossFight || !StanceChosen || boss == null || boss.IsAlive) return;
         StopChapterVoice();
         bool fallenAfterCommit = FallenBeforeDialogue || EffectiveCorruption >= fallenThreshold;
-        FinaleEnding ending = FinaleEnding.TooLate;
-        if (!FallenBeforeDialogue && AcceptedPower) ending = FinaleEnding.Inheritance;
-        else if (!fallenAfterCommit && fragmentsCollected == 3) ending = FinaleEnding.Humanity;
+        FinaleEnding ending = DecideEnding(FallenBeforeDialogue, AcceptedPower, fallenAfterCommit, fragmentsCollected);
         pendingVictory = CaptureFinale(AcceptedPower ? FinaleStance.Accept : FinaleStance.Reject, ending, fallenAfterCommit);
         stage = ChapterStage.Ending;
         player.StopAllCoroutines();
@@ -513,27 +554,31 @@ public partial class ThroneRoomDirector : MonoBehaviour
                 Track = new Color(.14f, .08f, .16f, .85f)
             }
         };
+        bool mist = player.SlotBUsesBlood;
+        bool burst = player.SlotAUsesBlood;
+        int dashCost = mist ? HunterRules.BloodMistCost : 0;
+        int attackCost = burst ? HunterRules.BloodBurstCost : 0;
+        string ResourceHint(int cost) => !duel ? CourtyardText.Get("In combat", "战斗中使用")
+            : player.blood < cost ? CourtyardText.Get($"Need {cost} BP", $"需 {cost} 血能")
+            : cost == 0 ? CourtyardText.Get("Ready", "就绪")
+            : CourtyardText.Get($"Ready · {cost} BP", $"就绪 · {cost} 血能");
         var skills = new[]
         {
             new ChapterHudRenderer.SkillCard
             {
-                Label = CourtyardText.Get("C · Mist Dash", "C · 血雾冲刺"),
-                Cooldown = 0f,
-                MaxCooldown = 1f,
-                ReadyText = player.blood >= ThroneRoomPlayer.BloodDashCost
-                    ? CourtyardText.Get("Ready · 20BP", "就绪 · 20血")
-                    : CourtyardText.Get("Need 20 BP", "缺血能"),
-                Available = player.blood >= ThroneRoomPlayer.BloodDashCost
+                Label = mist ? CourtyardText.Get("C · Mist Dash", "C · 血雾冲刺") : CourtyardText.Get("C · Silver Dash", "C · 银光冲刺"),
+                Cooldown = player.SlotBCooldown,
+                MaxCooldown = mist ? HunterRules.BloodMistCooldown : HunterRules.SilverDashCooldown,
+                ReadyText = ResourceHint(dashCost),
+                Available = duel && player.blood >= dashCost
             },
             new ChapterHudRenderer.SkillCard
             {
-                Label = CourtyardText.Get("Q · Blood Burst", "Q · 血爆"),
-                Cooldown = player.BloodBurstCooldownRemaining,
-                MaxCooldown = 4.5f,
-                ReadyText = player.blood >= 25
-                    ? CourtyardText.Get("Ready · 25BP", "就绪 · 25血")
-                    : CourtyardText.Get("Need 25 BP", "缺血能"),
-                Available = player.BloodBurstCooldownRemaining <= 0.05f && player.blood >= 25
+                Label = burst ? CourtyardText.Get("Q · Blood Burst", "Q · 血爆") : CourtyardText.Get("Q · Holy Water", "Q · 圣水"),
+                Cooldown = player.SlotACooldown,
+                MaxCooldown = burst ? HunterRules.BloodBurstCooldown : HunterRules.HolyWaterCooldown,
+                ReadyText = ResourceHint(attackCost),
+                Available = duel && player.blood >= attackCost
             },
             new ChapterHudRenderer.SkillCard
             {
@@ -556,7 +601,9 @@ public partial class ThroneRoomDirector : MonoBehaviour
             ? (boss != null && boss.CurrentPhase == ThroneRoomBoss.Phase.BloodAwakening
                 ? CourtyardText.Get("Blood Awakening — Dash across red lines [C], deflect [RMB], defeat Elias Voss", "血源觉醒 — 以 [C] 冲破红线，[右键] 弹反并击败 Elias Voss")
                 : CourtyardText.Get("Confront Elias Voss — Deflect strikes [RMB] and counter [LMB]", "与 Elias Voss 决战 — 按 [右键] 弹反斩击，趁机用 [左键] 反击"))
-            : CourtyardText.Get($"Final preparation (Cure fragments {fragmentsCollected}/3) — Approach altar [E]", $"终战准备（解药碎片 {fragmentsCollected}/3）— 前往祭坛按 [E] 或自退路返回礼拜堂");
+            : NeedsMistLoadout
+                ? CourtyardText.Get("Equip Blood Mist Dash [L] before approaching the altar", "按 [L] 装配血雾冲刺，再前往祭坛")
+                : CourtyardText.Get($"Final preparation (Cure fragments {fragmentsCollected}/3) — Approach altar [E]", $"解药碎片 {fragmentsCollected}/3   ·   [E] 查看祭坛，或从入口返回礼拜堂");
         string controlHint = CourtyardText.Get(
             "WASD Move  ·  LMB Attack  ·  RMB Deflect / Hold to Guard  ·  Space Roll  ·  E Interact  ·  H Controls  ·  J Journal",
             "WASD 移动  ·  左键 攻击  ·  右键 弹反 / 长按格挡  ·  空格 翻滚  ·  E 交互  ·  H 操作说明  ·  J 调查日志");

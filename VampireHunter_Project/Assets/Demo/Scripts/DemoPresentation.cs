@@ -40,7 +40,7 @@ public sealed class DemoPresentation : MonoBehaviour
     Quaternion oldRotation;
     float oldFov;
     string Store => Path.Combine(string.IsNullOrEmpty(SaveDirectoryOverride)
-        ? Path.Combine(Application.persistentDataPath, "DemoPresentation") : SaveDirectoryOverride, "seen-v1.json");
+        ? Path.Combine(RunStorage.Root, "DemoPresentation") : SaveDirectoryOverride, "seen-v1.json");
 
     public bool HasSeen(string key)
     {
@@ -107,7 +107,7 @@ public sealed class DemoPresentation : MonoBehaviour
         if (Input.GetKeyDown(KeyCode.Escape)) { escapeHeld = true; escapeStarted = Time.unscaledTime; }
         if (escapeHeld && Input.GetKey(KeyCode.Escape) && Time.unscaledTime - escapeStarted >= 1) { Skip(); return; }
         if (escapeHeld && Input.GetKeyUp(KeyCode.Escape)) { escapeHeld = false; SetPaused(!Paused); }
-        if (Paused) return;
+        if (Paused) { if (Input.GetKeyDown(KeyCode.Q)) Application.Quit(); return; }
         elapsed = Mathf.Min(duration, elapsed + Time.unscaledDeltaTime);
         try { if (elapsed >= duration) Finish(true); else sample?.Invoke(Progress); }
         catch (Exception error) { Finish(false); Debug.LogException(error); }
@@ -124,7 +124,7 @@ public sealed class DemoPresentation : MonoBehaviour
         StoryUi.Fill(new Rect(0, height - bar, 2048, bar), Color.black);
         StoryUi.Subtitle(new Rect(307, height - bar - 100f, 1434, 76), Subtitle);
         var style = StoryUi.Text(20, true);
-        GUI.Label(new Rect(307, height - bar + 12f, 1434, 36), Paused ? CourtyardText.Get("PAUSED / Esc to resume / hold Esc to skip", "已暂停 / 按 Esc 继续 / 长按 Esc 跳过") : CourtyardText.Get("Esc to pause / hold Esc to skip", "按 Esc 暂停 / 长按 Esc 跳过"), style);
+        GUI.Label(new Rect(307, height - bar + 12f, 1434, 36), Paused ? CourtyardText.Get("PAUSED / Q to quit / Esc to resume / hold Esc to skip", "已暂停 / Q 退出游戏 / 按 Esc 继续 / 长按 Esc 跳过") : CourtyardText.Get("Esc to pause / hold Esc to skip", "按 Esc 暂停 / 长按 Esc 跳过"), style);
         GUI.matrix = old;
     }
 }

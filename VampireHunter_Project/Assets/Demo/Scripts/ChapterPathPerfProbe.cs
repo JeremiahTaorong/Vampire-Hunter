@@ -29,6 +29,7 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
     string sceneName;
     bool fast;
     bool relicOnly;
+    bool compareBridge, afterCombat;
     int warningCount;
     readonly List<Metric> metrics = new List<Metric>();
     readonly StringBuilder summary = new StringBuilder();
@@ -94,6 +95,8 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
         probe.output = args[at + 2];
         probe.fast = Array.IndexOf(args, "-vh-path-probe-fast") >= 0;
         probe.relicOnly = Array.IndexOf(args, "-vh-path-probe-relic") >= 0;
+        probe.compareBridge = RunStorage.Isolated && Array.IndexOf(args, "-vh-compare-bridge") >= 0;
+        probe.afterCombat = RunStorage.Isolated && Array.IndexOf(args, "-vh-after-combat") >= 0;
         probe.StartCoroutine(probe.Run());
     }
 
@@ -108,7 +111,7 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
         Directory.CreateDirectory(output);
         Debug.Log("PATH PROBE start chapter=" + chapter + " scene=" + sceneName + " output=" + output + " fast=" + fast + " relicOnly=" + relicOnly);
         StartCoroutine(Watchdog(2400f));
-        SetupMetrics();
+        if (!SceneViewEvidence.BatchPlayer) SetupMetrics();
 
         float deadline = Time.realtimeSinceStartup + 30f;
         while (!DemoChapterLauncher.IsOpen && Time.realtimeSinceStartup < deadline) yield return null;
@@ -156,6 +159,11 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
             yield return RunPoint(points[i]);
         }
 
+        if (SceneViewEvidence.BatchPlayer)
+        {
+            Finish(points.Count > 0, "OFFSCREEN chapter " + chapter + " camera points=" + points.Count);
+            yield break;
+        }
         File.WriteAllText(Path.Combine(output, "summary-chapter" + chapter + ".txt"), summary.ToString());
         File.WriteAllText(Path.Combine(output, "frames-chapter" + chapter + ".csv"), frameCsv.ToString());
         Finish(true, "Path probe finished chapter " + chapter + " points=" + points.Count);
@@ -373,7 +381,37 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
         Vector3 where = player.transform.position;
         Debug.Log("PATH PROBE point " + point.name + " at " + where.ToString("F1") + " visibleRenderers=" + counts.visibleRenderers);
 
+        if (SceneViewEvidence.BatchPlayer)
+        {
+            // Batch mode has no swap chain. Do not report its game loop as FPS.
+            yield return Capture(point);
+            if (afterCombat && point.name.StartsWith("C2_"))
+                yield return WithCombatOff(() => WaitFrames(10));
+            if (point.name.StartsWith("C1b_"))
+            {
+                yield return new WaitForSecondsRealtime(.37f);
+                SceneViewEvidence.Save(Path.Combine(output, "moving-water.png"));
+            }
+            yield break;
+        }
+        if (compareBridge && point.name.StartsWith("C6b_"))
+        {
+            Debug.Log("BRIDGE COMPARISON combat=" + courtyard.CombatActive);
+            yield return SamplePhase(point, "before", BaselineFrames, counts);
+            yield return WithFog(false, () => SamplePhase(point, "fog-off", VariantFrames, counts));
+            yield return WithShadows(false, () => SamplePhase(point, "shadows-off", VariantFrames, counts));
+            yield return WithScripts(false, () => SamplePhase(point, "scripts-off", VariantFrames, counts));
+            yield return WithCombatOff(() => SamplePhase(point, "combat-off", BaselineFrames, counts));
+            Debug.Log("BRIDGE COMPARISON after combat=" + courtyard.CombatActive + " cleared=" + courtyard.State.cleared);
+        }
         yield return SamplePhase(point, "baseline", BaselineFrames, counts);
+        if (afterCombat && point.name.StartsWith("C2_"))
+        {
+            yield return Capture(point);
+            yield return WithCombatOff(() => SamplePhase(point, "cleared", BaselineFrames, counts));
+            Debug.Log("ROUTE AFTER COMBAT cleared=" + courtyard.State.cleared);
+            yield break;
+        }
         if (relicOnly)
         {
             yield return WithRelicMotesOff(() => SamplePhase(point, "relic-off", BaselineFrames, counts));
@@ -389,11 +427,17 @@ internal sealed class ChapterPathPerfProbe : MonoBehaviour
             yield return WithHalfResolution(() => SamplePhase(point, "half-res", VariantFrames, counts));
         }
         yield return Capture(point);
+        if (RunStorage.Isolated && point.name.StartsWith("C1b_"))
+        {
+            yield return new WaitForSecondsRealtime(.37f);
+            ScreenCapture.CaptureScreenshot(Path.Combine(output, "moving-water.png"));
+            yield return new WaitForEndOfFrame();
+        }
     }
 
     IEnumerator Capture(SamplePoint point)
     {
-        ScreenCapture.CaptureScreenshot(Path.Combine(output, pointIndex.ToString("D2", Inv) + "-" + Safe(point.name) + ".png"));
+        SceneViewEvidence.Save(Path.Combine(output, pointIndex.ToString("D2", Inv) + "-" + Safe(point.name) + ".png"));
         yield return new WaitForEndOfFrame();
         yield return null;
     }

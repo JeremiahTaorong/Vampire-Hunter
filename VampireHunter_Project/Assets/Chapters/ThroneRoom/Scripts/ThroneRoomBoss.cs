@@ -343,6 +343,7 @@ public class ThroneRoomBoss : MonoBehaviour
             else yield return new WaitForSeconds(0.28f);
             if (!combatActive || !IsAlive) yield break;
         }
+        if(attackKind!=AttackKind.BloodRain)ThroneEmbers.Cut(this,phase==Phase.BloodAwakening);
         if (attackKind != AttackKind.BloodRain && presentation != null)
             presentation.PlayHunterAttack(attackKind == AttackKind.BloodClaw || phase == Phase.BloodAwakening);
         if (attackKind == AttackKind.BloodRain) ThroneRoomBloodRainEffect.Spawn(attackTarget, BloodRainImpactRadius);
@@ -353,6 +354,7 @@ public class ThroneRoomBoss : MonoBehaviour
         {
             rainAttack = false;
             var ground = new Vector3(attackTarget.x, 0f, attackTarget.z);
+            ThroneEmbers.Rain(ground);
             ThroneRoomDuelBurst.GroundWave(ground, new Color(1f, 0.14f, 0.26f, 0.79f), BloodRainImpactRadius, 0.33f);
             if (HorizontalDistance(player.transform.position, attackTarget) <= BloodRainImpactRadius) player.TakeDamage(BloodRainDamage);
         }
@@ -525,6 +527,7 @@ public class ThroneRoomBoss : MonoBehaviour
         exposureTimer = BloodLockExposureDuration;
         lockCooldown = Mathf.Max(lockCooldown, exposureTimer + 5f);
         var fracturePoint = new Vector3(crossX, 0.084f, BloodLockZ);
+        ThroneEmbers.Fracture(fracturePoint);
         if (bloodLock != null) bloodLock.SetActive(false);
         if (bloodLockVisuals != null)
             bloodLockVisuals.Shatter(fracturePoint, BloodLockHalfWidth);
@@ -565,7 +568,9 @@ public class ThroneRoomBoss : MonoBehaviour
         // During exposure, a hit can damage Elias as he attacks. Keep his telegraph and contact animation in sync.
         if (presentation != null && (phase != Phase.BloodAwakening || !IsAttacking))
             presentation.PlayDirectionalHit(player != null ? player.transform.position : transform.position + transform.forward);
+        int previous=health;
         health = Mathf.Max(0, health - Mathf.RoundToInt(amount));
+        CombatPresence.Hit(transform,player?player.transform:null,previous-health,amount>=20,health==0,false);
         if (health == 0)
         {
             if (phase == Phase.HunterLegacy) StartSecondPhase();

@@ -24,6 +24,7 @@ Shader "Vampire Hunter/Vista Trail"
             #pragma multi_compile_fragment _ _ADDITIONAL_LIGHT_SHADOWS
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "VistaAir.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/GlobalIllumination.hlsl"
 
@@ -98,11 +99,10 @@ Shader "Vampire Hunter/Vista Trail"
                 half3 lit = UniversalFragmentPBR(inputData, surface).rgb;
 
                 half3 color = lerp(fake, lit, saturate(input.roadMask.x));
-                float air = saturate(1.0 - exp(-max(0.0, depth - 19.0) * .0046));
-                float valley = saturate((14.0 - input.positionWS.y) * .047) * saturate((depth - 33.0) / 85.0);
-                half3 haze = lerp(half3(.060, .088, .125), half3(.075, .109, .139), valley);
-                color = lerp(color, haze, saturate(air + .15 * valley));
-                return half4(color, 1);
+                half broad = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap, input.positionWS.xz*.031).g;
+                half land = smoothstep(35.,88.,depth);
+                color *= lerp(1.,.65 + 1.3*saturate(broad*2.5),land);
+                return half4(VistaAir(color,input.positionWS,depth,broad),1);
             }
             ENDHLSL
         }

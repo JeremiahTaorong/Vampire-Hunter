@@ -133,7 +133,7 @@ public partial class ThroneRoomDirector
             float meleeRange = player.attackRange + 0.15f;
             string attackCue = boss.IsAttacking ? "Space  ·  Dodge, then counter"
                 : towardElias.sqrMagnitude <= meleeRange * meleeRange ? "LMB  ·  Attack Elias" : "Close in, then left-click";
-            Rect area = DrawPrompt($"{attackCue}  ·  {Mathf.CeilToInt(timeLeft)}s", centerX, centerY, accent);
+            Rect area = DrawPrompt($"{FinaleText.T(attackCue)}  ·  {Mathf.CeilToInt(timeLeft)}s", centerX, centerY, accent);
             var bar = new Rect(area.x + 24f, area.yMax - 3f, area.width - 48f, 2f);
             Fill(bar, Track);
             bar.width *= boss.BloodLockExposureProgress;

@@ -10,7 +10,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using Object = UnityEngine.Object;
 
-public static class OrbitSceneBuilder
+public static partial class OrbitSceneBuilder
 {
     const string Prologue = "Assets/Demo/Scenes/PrologueSettlement_TerracedInteriors.unity";
     const string Courtyard = "Assets/Chapters/Courtyard/Scenes/Courtyard_Presentation_PrologueLighting.unity";
@@ -106,7 +106,9 @@ public static class OrbitSceneBuilder
         trailMaterial.SetFloat("_Smoothness", 0f);
         EditorUtility.SetDirty(trailMaterial);
         var sky = MaterialAt("Pine valley dusk", "Vampire Hunter/Vista Sky");
-        sky.SetVector("_MoonDirection", new Vector4(1f, .40f, .23f, 0f));
+        sky.SetVector("_MoonDirection", new Vector4(1f, .092f, -.082f, 0f));
+        sky.SetTexture("_NightClouds", AssetDatabase.LoadAssetAtPath<Texture2D>(
+            "Assets/Chapters/ThroneRoom/Demo/Environment/ThroneRoom/GothicNightSkyline.png"));
         EditorUtility.SetDirty(sky);
         RenderSettings.skybox = sky;
         TunePrologueFog();
@@ -120,6 +122,7 @@ public static class OrbitSceneBuilder
         Object.DestroyImmediate(groundSampler);
         var exit = MakeCastleRoad(vista, terrain, landscape, trailMaterial);
         MakeCastle(vista);
+        MakeVigil(vista);
         foreach (var placeholder in flow.checkpoint.GetComponentsInChildren<Renderer>()) placeholder.enabled = false;
         player.gameObject.AddComponent<CourtyardRegionLink>().overlookExit = exit;
 
@@ -770,7 +773,7 @@ public static class OrbitSceneBuilder
         Lamp(lamps, "Moonlit towers", profile + new Vector3(-40f, 44f, 48f), profile + Vector3.up * 12f,
             380f, 139f, 92f, new Color(.49f, .67f, 1f));
         Lamp(lamps, "Gate lantern spill", gate.position + castle.transform.rotation * new Vector3(0f, 3.3f, -6f),
-            gate.position + Vector3.up * 1.45f, 20f, 18f, 57f, new Color(1f, .69f, .35f));
+            gate.position + Vector3.up * 1.45f, 67f, 18f, 57f, new Color(1f, .69f, .35f));
     }
 
     static Transform MakeCastleGate(Transform parent, Vector3 foot, Quaternion rotation)
@@ -833,6 +836,7 @@ public static class OrbitSceneBuilder
             Piece("Gate lantern", new Vector3(x, 1.85f, -.34f), new Vector3(.13f, .25f, .13f), light);
             Piece("Lantern iron cap", new Vector3(x, 2.005f, -.34f), new Vector3(.23f, .06f, .23f), iron);
         }
+        HeritageLandmarks.FinishGate(gate);
         return gate;
 
         Transform Piece(string name, Vector3 position, Vector3 scale, Material material)

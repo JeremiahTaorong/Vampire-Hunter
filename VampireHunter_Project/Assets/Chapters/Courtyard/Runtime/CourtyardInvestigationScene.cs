@@ -28,17 +28,18 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         return scene;
     }
 
+    static Transform Exhibit(string asset, string label, Transform parent, Vector3 point)
+    {
+        var model = Instantiate(Resources.Load<GameObject>(asset), parent, false).transform;
+        model.name = label;
+        model.localPosition = point;
+        return model;
+    }
+
     void BuildChapel(Transform surface)
     {
-        var wall = Child("Silver cuts and chapel runes", transform, Vector3.zero);
+        var wall = Exhibit("Marked limestone", "Silver cuts and chapel runes", transform, Vector3.zero);
         wall.SetPositionAndRotation(surface.position, surface.rotation);
-        var silver = Material("Silver cuts", new Color(.73f, .77f, .81f));
-        silver.SetFloat("_Metallic", .48f);
-        var red = Material("Iron-red paint in the runes", new Color(.39f, .075f, .061f));
-        for (int i = 0; i < 3; i++)
-            Stroke(wall, "Silver cut", new Vector3(-.52f,-.11f+i*.105f,0),
-                new Vector3(-.02f,-.03f+i*.105f,0), .019f, silver, .008f);
-        Mark(wall, new Vector3(.29f,.05f,0), .42f, red);
     }
 
     void BuildArcade(GameObject villagerModel)
@@ -54,25 +55,33 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         // Display faces the hall. The bodies and cart sit to the rear of the interaction point.
         var scene = Child("Arcade body staging", tally, new Vector3(-.4f,0,1.26f));
         var stone = Material("Arcade lantern stone", new Color(.30f,.27f,.23f));
-        var oak = Material("Dark rough oak", new Color(.20f,.124f,.076f));
+        var crate = GameObject.Find("Camp crate");
+        var oak = crate && crate.TryGetComponent(out MeshRenderer boards) && boards.sharedMaterial
+            ? boards.sharedMaterial : Material("Dark rough oak", new Color(.28f,.182f,.11f));
         var iron = Material("Blackened iron", new Color(.12f,.115f,.10f));
         var paper = Material("Tally and numbered tags", new Color(.65f,.51f,.32f));
         var ink = Material("Tally ink", new Color(.11f,.074f,.042f));
 
         var cart = Child("Empty handcart", scene, new Vector3(1.62f,0,-.45f));
+        var wheelMesh = CartWheel();
+        Cylinder(cart,"Iron axle",new Vector3(0,.30f,-.12f),new Vector3(.065f,.598f,.065f),Quaternion.Euler(0,0,90),iron);
         for (int i = 0; i < 5; i++)
             Box(cart,"Cart floor plank",new Vector3((i-2)*.18f,.39f,0),new Vector3(.169f,.10f,1.44f),oak);
         for (int sign = -1; sign <= 1; sign += 2)
         {
-            Box(cart,"Cart rail",new Vector3(sign*.47f,.55f,-.02f),new Vector3(.09f,.30f,1.53f),oak);
+            for(int row=0;row<3;row++)
+                Box(cart,"Cart rail",new Vector3(sign*.46f,.472f+row*.105f,-.02f),new Vector3(.062f,.09f,1.51f),oak);
+            foreach(float z in new[]{-.65f,.54f})
+                Box(cart,"Iron collar",new Vector3(sign*.496f,.55f,z),new Vector3(.026f,.39f,.053f),iron);
             Box(cart,"Cart handle",new Vector3(sign*.41f,.39f,-.86f),new Vector3(.08f,.08f,.66f),oak);
-            Cylinder(cart,"Wheel",new Vector3(sign*.52f,.30f,-.12f),new Vector3(.59f,.055f,.59f),Quaternion.Euler(0,0,90),iron);
-            Cylinder(cart,"Wooden hub",new Vector3(sign*.585f,.30f,-.12f),new Vector3(.25f,.04f,.25f),Quaternion.Euler(0,0,90),oak);
+            var wheel = Child("Oak wheel with iron rim",cart,new Vector3(sign*.551f,.30f,-.12f));
+            wheel.gameObject.AddComponent<MeshFilter>().sharedMesh = wheelMesh;
+            wheel.gameObject.AddComponent<MeshRenderer>().sharedMaterials = new[]{oak,iron};
+            Cylinder(cart,"Wooden hub",new Vector3(sign*.551f,.30f,-.12f),new Vector3(.132f,.068f,.132f),Quaternion.Euler(0,0,90),oak);
         }
         Box(scene,"Tally stand",new Vector3(1.04f,.41f,.30f),new Vector3(.35f,.82f,.34f),stone);
-        var slate = Box(scene,"Register tally",new Vector3(1.04f,.84f,.30f),new Vector3(.42f,.03f,.29f),paper);
-        for (int i = 0; i < 3; i++)
-            Box(slate.parent,"Tally mark",new Vector3(.96f+i*.05f,.858f,.32f),new Vector3(.012f,.004f,.10f),ink);
+        var slate = Exhibit("Arcade register", "Register tally", scene, new Vector3(1.04f,.841f,.30f));
+        slate.localRotation = Quaternion.Euler(90f, -6f, 0);
         var pile = Child("Exposed villager pile", scene, new Vector3(-.34f,0,.28f));
         if (villagerModel)
         {
@@ -110,15 +119,9 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         warning.transform.position = best;
         warning.range = 1.4f;
         warning.prompt = "Read the carved warning";
-        var stone = Material("Tomb slate", new Color(.29f,.31f,.33f));
-        var silver = Material("Weathered cuts on the tomb marker", new Color(.67f,.68f,.65f));
-        var mark = Child("Elias's warning stone and east trail mark", transform, best + new Vector3(.52f,0,.42f));
+        var mark = Exhibit("Elias marker", "Elias's warning stone and east trail mark",
+            transform, best + new Vector3(.52f,0,.42f));
         mark.localRotation = Quaternion.Euler(0,10,0);
-        Box(mark,"Slate inset",new Vector3(0,.35f,0),new Vector3(.56f,.64f,.10f),stone);
-        for (int i = 0; i < 3; i++)
-            Stroke(mark,"Incised inscription",new Vector3(-.19f,.37f+i*.077f,-.056f),
-                new Vector3(.16f-i*.03f,.37f+i*.077f,-.056f),.012f,silver);
-        Mark(mark,new Vector3(.02f,.16f,-.056f),.27f,silver);
         Lamp(mark,"Candle by the warning",new Vector3(-.31f,.36f,-.12f),.55f,3f);
     }
 
@@ -171,7 +174,7 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         var blocking = exit.gameObject.GetComponent<Collider>();
         if (blocking) blocking.enabled = false;
 
-        BuildBridgeSign(oak, stone, brass, lanternGlass);
+        BuildBridgeSign();
         var authored = chapter.gameObject.scene.GetRootGameObjects()
             .Select(root => root.GetComponent<CourtyardLibraryFacade>())
             .FirstOrDefault(facade => facade);
@@ -270,18 +273,12 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         exit.range = 2.35f;
     }
 
-    void BuildBridgeSign(Material oak, Material stone, Material brass, Material glass)
+    void BuildBridgeSign()
     {
-        var signAnchor = GameObject.Find("Bridge bend wayfinding anchor");
-        var bridgeSign = Child("Library wayfinding at the east bridgehead", transform,
-            signAnchor ? signAnchor.transform.position : new Vector3(31.75f,.60f,-12.80f));
-        bridgeSign.rotation = Quaternion.LookRotation(new Vector3(-1,0,.10f));
-        Box(bridgeSign,"Bridgehead signpost",new Vector3(0,.68f,0),new Vector3(.11f,1.36f,.11f),oak);
-        Box(bridgeSign,"Library wayfinding plaque",new Vector3(0,1.22f,.065f),new Vector3(.66f,.42f,.07f),stone);
-        for (int sign = -1; sign <= 1; sign += 2)
-            Stroke(bridgeSign,"Library book emblem",new Vector3(0,1.22f,.106f),
-                new Vector3(sign*.16f,1.32f,.106f),.074f,brass,.026f);
-        Box(bridgeSign,"Bridgehead lamp glazing",new Vector3(0,1.56f,.03f),new Vector3(.14f,.21f,.14f),glass);
+        var anchor = GameObject.Find("Bridge bend wayfinding anchor");
+        var foot = anchor ? anchor.transform.position : new Vector3(31.75f,.60f,-12.80f);
+        var sign = Exhibit("Library waypost", "Library wayfinding at the east bridgehead", transform, foot);
+        sign.rotation = Quaternion.LookRotation(new Vector3(1,0,-.10f));
     }
 
     Transform DoorLeaf(Transform gate, int side, Material oak, Material iron, Material brass)
@@ -312,6 +309,51 @@ public sealed class CourtyardInvestigationScene : MonoBehaviour
         lanternGlass.SetColor("_BaseColor",open ? new Color(1f,.67f,.29f) : new Color(.30f,.22f,.15f));
         lanternGlass.SetColor("_EmissionColor",open ? new Color(1f,.40f,.10f)*1.7f : Color.black);
         lanternGlass.EnableKeyword("_EMISSION");
+    }
+
+    // Both wheels share a mesh. These surface details never enter interaction or navigation queries.
+    Mesh CartWheel()
+    {
+        var vertices=new List<Vector3>();
+        var uv=new List<Vector2>();
+        var groups=new[]{new List<int>(),new List<int>()};
+        void Face(int slot,Vector3 a,Vector3 b,Vector3 c,Vector3 d,Vector3 normal)
+        {
+            int start=vertices.Count;
+            vertices.AddRange(new[]{a,b,c,d});
+            float w=Vector3.Distance(a,b), h=Vector3.Distance(b,c);
+            uv.AddRange(new[]{Vector2.zero,new Vector2(w,0),new Vector2(w,h),new Vector2(0,h)});
+            bool forward=Vector3.Dot(Vector3.Cross(b-a,c-a),normal)>0;
+            foreach(int i in forward ? new[]{0,1,2,0,2,3} : new[]{0,2,1,0,3,2}) groups[slot].Add(start+i);
+        }
+        void Segment(int material,float a,float b,float inner,float outer,float half)
+        {
+            var u=new Vector3(0,Mathf.Cos(a),Mathf.Sin(a));
+            var v=new Vector3(0,Mathf.Cos(b),Mathf.Sin(b));
+            var x=Vector3.right*half;
+            foreach(var offset in new[]{x,-x})
+                Face(material,u*inner+offset,u*outer+offset,v*outer+offset,v*inner+offset,offset);
+            Face(material,u*outer-x,u*outer+x,v*outer+x,v*outer-x,u+v);
+            Face(material,u*inner-x,u*inner+x,v*inner+x,v*inner-x,-u-v);
+            if(material==0 && inner<.1f)
+            {
+                Face(0,u*inner-x,u*outer-x,u*outer+x,u*inner+x,u-v);
+                Face(0,v*inner-x,v*outer-x,v*outer+x,v*inner+x,v-u);
+            }
+        }
+        for(int j=0;j<32;j++)
+        {
+            float a=j*Mathf.PI/16, b=(j+1)*Mathf.PI/16;
+            Segment(0,a,b,.235f,.282f,.04f);
+            Segment(1,a,b,.282f,.297f,.041f);
+            if(j%4==0) Segment(0,a-.062f,a+.062f,.052f,.241f,.02f);
+        }
+        var wheel=new Mesh{name="Arcade cart wheel",subMeshCount=2};
+        wheel.SetVertices(vertices); wheel.SetUVs(0,uv);
+        for(int i=0;i<2;i++) wheel.SetTriangles(groups[i],i);
+        wheel.RecalculateNormals();wheel.RecalculateTangents();wheel.RecalculateBounds();
+        localAssets.Add(wheel);
+        return wheel;
     }
 
     static Vector3 OnWalkway(Vector3 point,float radius) =>

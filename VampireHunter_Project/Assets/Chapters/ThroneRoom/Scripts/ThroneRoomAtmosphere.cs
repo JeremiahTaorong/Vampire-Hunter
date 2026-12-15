@@ -76,10 +76,9 @@ public sealed partial class ThroneRoomAtmosphere : MonoBehaviour
     {
         Vector3 axis = (end - origin).normalized;
         Vector3 side = Vector3.Cross(axis, Vector3.up).normalized;
-        Vector3 up = Vector3.Cross(side, axis).normalized;
         for (int i = 0; i < 3; i++)
         {
-            Vector3 width = Quaternion.AngleAxis(i * 60f, axis) * (i == 0 ? side : up);
+            Vector3 width = Quaternion.AngleAxis(i * 60f, axis) * side;
             Render("Window Light Shaft", new[]
             {
                 origin - width * nearWidth, origin + width * nearWidth,
@@ -168,15 +167,15 @@ public sealed partial class ThroneRoomAtmosphere : MonoBehaviour
     {
         Color hall = Color.Lerp(Moonlight, Bloodlight, bloodBlend);
         fog.SetColor("_Tint", new Color(hall.r, hall.g * 0.78f, hall.b * 0.83f,
-            0.105f + 0.030f * duelBlend + 0.068f * bloodBlend + 0.054f * blast));
+            0.087f + 0.018f * duelBlend + 0.041f * bloodBlend + 0.054f * blast));
         Color shaft = Color.Lerp(new Color(0.57f, 0.71f, 1f), new Color(1f, 0.33f, 0.35f), bloodBlend * 0.84f);
-        beams.SetColor("_Tint", new Color(shaft.r, shaft.g, shaft.b, 0.073f + 0.021f * duelBlend + 0.084f * blast));
+        beams.SetColor("_Tint", new Color(shaft.r, shaft.g, shaft.b, 0.053f + 0.014f * duelBlend + 0.067f * blast));
         motesMaterial.SetColor("_Tint", Color.Lerp(new Color(0.84f, 0.79f, 0.70f, 0.54f),
             new Color(1f, 0.33f, 0.18f, 0.78f), bloodBlend));
         var emission = motes.emission;
         emission.rateOverTime = 4f + 6f * duelBlend + 12f * bloodBlend;
-        vaultLight.color = Color.Lerp(new Color(0.50f, 0.68f, 1f), Bloodlight, bloodBlend);
-        vaultLight.intensity = 0.74f * bloodBlend + 3.5f * roseCharge;
+        vaultLight.color = Color.Lerp(new Color(1f, 0.57f, 0.39f), Bloodlight, bloodBlend);
+        vaultLight.intensity = Mathf.Lerp(1.15f, 0.74f, bloodBlend) + 3.5f * roseCharge;
         naveLight.color = Color.Lerp(new Color(0.46f, 0.66f, 1f), new Color(1f, 0.09f, 0.12f), bloodBlend);
         naveLight.intensity = 0.31f * bloodBlend + 1.05f * blast;
         vaultLight.enabled = vaultLight.intensity > 0.015f;

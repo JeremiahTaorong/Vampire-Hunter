@@ -16,7 +16,7 @@ namespace VampireHunter.Crypt
         public const string EntranceId="crypt.04.entrance.v1", GuardianId="crypt.05.guardian.v1";
         public CryptChapter chapter;
         public CryptSequence Current { get; private set; }
-        public bool IsPlayingSequence => guardianTitlePlaying || Current != CryptSequence.None || (Presenter && Presenter.IsPlaying);
+        public bool IsPlayingSequence => Current != CryptSequence.None || (Presenter && Presenter.IsPlaying);
         public bool GuardianSeen {get{EnsureWatchedState();return guardianSeen;}}
         public float Seconds => Presenter ? Presenter.Progress*Duration : 0;
         public float Duration => Current==CryptSequence.Entrance?EntranceSeconds:Current==CryptSequence.Infection?InfectionSeconds:GuardianSeconds;
@@ -24,7 +24,7 @@ namespace VampireHunter.Crypt
         Camera view;
         CryptCameraCutaway cutaway;
         Transform oldCutawayTarget,focus;
-        Vector3 actorPosition,normalOffset;
+        Vector3 actorPosition;
         Vector3 guardianPosition;
         Quaternion actorRotation;
         Quaternion guardianRotation;
@@ -49,7 +49,9 @@ namespace VampireHunter.Crypt
         bool audioPaused;
         CryptSoundscape soundscape;
         CryptInfectionPerformance performance;
-        bool watchedLoaded,entranceSeen,guardianSeen,guardianTitlePlaying;
+        bool watchedLoaded,entranceSeen,guardianSeen;
+        Vector3 gameplayEye;
+        Quaternion gameplayRotation;
         string watchedDirectory;
         GUIStyle titleStyle,smallStyle;
 
@@ -101,16 +103,9 @@ namespace VampireHunter.Crypt
         public bool PlayGuardian(bool replay=false)
         {
             if(!chapter || !chapter.progress.echoAttuned || chapter.progress.InCombat || chapter.progress.cleared
-                || guardianTitlePlaying || CinematicChapterReveal.IsPlaying || DemoPresentation.Active
+                || CinematicChapterReveal.IsPlaying || DemoPresentation.Active
                 || !Presenter || Time.timeScale<=0 || (!replay && HasSeen(CryptSequence.Guardian)))return false;
-            guardianTitlePlaying=true;
-            CinematicChapterReveal.Begin(chapter.gameObject, "血祭大厅", "第四章", () =>
-            {
-                guardianTitlePlaying=false;
-                if(this && chapter && !chapter.progress.InCombat && !chapter.progress.cleared)
-                    Begin(CryptSequence.Guardian,GuardianId,GuardianSeconds,null,null,null,replay);
-            });
-            return true;
+            return Begin(CryptSequence.Guardian,GuardianId,GuardianSeconds,null,null,null,replay);
         }
         public bool PlayInfection(Action<float> state,Action completed,Action canceled)
         {
@@ -121,7 +116,6 @@ namespace VampireHunter.Crypt
             if(!Presenter || DemoPresentation.Active || Time.timeScale<=0 || (!replay && HasSeen(kind)))return false;
             view=GetComponent<Camera>();cutaway=GetComponent<CryptCameraCutaway>();
             actorPosition=chapter.transform.position;actorRotation=chapter.transform.rotation;originalFov=view.fieldOfView;
-            normalOffset=chapter.GetComponent<CryptCombatDriver>()?view.transform.position-chapter.transform.position:GetComponent<DemoCamera>().offset;
             actorAnimator=chapter.GetComponentInChildren<Animator>();guardianAnimator=chapter.elite?chapter.elite.animator:null;
             if(chapter.elite){guardianPosition=chapter.elite.transform.position;guardianRotation=chapter.elite.transform.rotation;}
             if(actorAnimator){actorMode=actorAnimator.updateMode;actorSpeed=actorAnimator.speed;}
@@ -142,6 +136,8 @@ namespace VampireHunter.Crypt
             fill.enabled=true;
             shieldRenderer=kind==CryptSequence.Guardian && chapter.elite.shield?chapter.elite.shield.GetComponent<Renderer>():null;
             if(shieldRenderer){oldShieldBlock=new MaterialPropertyBlock();shieldRenderer.GetPropertyBlock(oldShieldBlock);var block=new MaterialPropertyBlock();shieldRenderer.GetPropertyBlock(block);block.SetColor("_BaseColor",new Color(.34f,.025f,.045f,.32f));shieldRenderer.SetPropertyBlock(block);}
+            gameplayEye=view.transform.position;
+            gameplayRotation=view.transform.rotation;
             bool accepted;
             try
             {
@@ -151,6 +147,13 @@ namespace VampireHunter.Crypt
             }
             catch{Restore();throw;}
             if(!accepted){Restore();return false;}
+            if(kind==CryptSequence.Entrance || kind==CryptSequence.Guardian)
+            {
+                bool entry=kind==CryptSequence.Entrance;
+                CinematicChapterReveal.BeginOverScene(chapter.gameObject,
+                    entry?CourtyardText.Get("THE CRYPT","地下墓穴"):CourtyardText.Get("RITUAL HALL","血祭大厅"),
+                    entry?CourtyardText.Get("CHAPTER III","第三章"):CourtyardText.Get("CHAPTER IV","第四章"),Presenter);
+            }
             if(actorAnimator)actorAnimator.updateMode=AnimatorUpdateMode.UnscaledTime;
             if(guardianAnimator)guardianAnimator.updateMode=AnimatorUpdateMode.UnscaledTime;
             torchParticles.Clear();particleClocks.Clear();particleSpeeds.Clear();
@@ -166,32 +169,47 @@ namespace VampireHunter.Crypt
             if(fill){fill.transform.position=target+new Vector3(.3f,2,-.5f);fill.color=new Color(.55f,.62f,.78f);}
             focus.position=target-Vector3.up;
         }
+        // Return to the exact live orbit without pulling the player through geometry.
+        void HandBack(Vector3 eye,Vector3 aim,float fov,float t)
+        {
+            if(RunStorage.ReducedMotion)t=t<.5f?0:1;
+            view.transform.SetPositionAndRotation(Vector3.Lerp(eye,gameplayEye,t),
+                Quaternion.Slerp(Quaternion.LookRotation(aim-eye),gameplayRotation,t));
+            view.fieldOfView=Mathf.Lerp(fov,originalFov,t);
+            focus.position=Vector3.Lerp(aim-Vector3.up,actorPosition,t);
+            if(fill)fill.transform.position=actorPosition+Vector3.up*2;
+        }
         void Sample(float seconds)
         {
             if(performance && Current==CryptSequence.Infection)performance.Sample(seconds);
             if(cutaway)cutaway.showSurvivorDetails=Current==CryptSequence.Guardian && seconds>=4 && seconds<7;
             if(Current==CryptSequence.Entrance)
             {
-                if(seconds<3)
+                // The playable vault drops to 5.65 m over the aisle. These camera
+                // rails are inside the shell, including the approach to the seal.
+                if(seconds<3.5f)
                 {
-                    float t=Smooth(seconds/3);Frame(Vector3.Lerp(new Vector3(-5.8f,.45f,22.6f),new Vector3(-5.15f,.45f,23.1f),t),new Vector3(0,7,-7.7f),45);
+                    float t=RunStorage.ReducedMotion?.45f:Smooth(seconds/3.5f);
+                    var eye=Vector3.Lerp(new Vector3(-1.05f,2.15f,3.85f),new Vector3(.3f,2.9f,10.7f),t);
+                    var center=new Vector3(0,1,21);
+                    Frame(center,eye-center,Mathf.Lerp(56,46,t));
                     Presenter.Subtitle=CryptText.T("The old seals were disturbed from within.");
                 }
-                else if(seconds<6)
+                else if(seconds<6.4f)
                 {
-                    float t=Smooth((seconds-3)/3);Frame(new Vector3(0,.3f,21),Vector3.Lerp(new Vector3(0,8.8f,-9.68f),new Vector3(0,8,-8.8f),t),46);
+                    float t=RunStorage.ReducedMotion?.5f:Smooth((seconds-3.5f)/2.9f);
+                    Frame(new Vector3(0,.48f,21),Vector3.Lerp(new Vector3(-2.4f,3.75f,-5.4f),new Vector3(1.15f,2.65f,-4.45f),t),47);
                     Presenter.Subtitle=CryptText.T("Something is sealed beneath these stones.");
                 }
                 else
                 {
-                    float t=Smooth((seconds-6)/3);var point=Vector3.Lerp(actorPosition-Vector3.forward*1.4f,actorPosition,t);
-                    chapter.Warp(point);chapter.transform.rotation=Quaternion.LookRotation(Vector3.forward);
-                    chapter.GetComponent<HunterGameplayAnimator>()?.SetState(t<.98f?"Walk":"Idle");
-                    Frame(point+Vector3.up*.5f*(1-t),Vector3.Lerp(new Vector3(0,9,-9.9f),normalOffset,t),Mathf.Lerp(46,originalFov,t));
+                    float t=Smooth((seconds-6.4f)/2.6f);
+                    HandBack(actorPosition+new Vector3(1.45f,1.45f,-1.75f),
+                        actorPosition+new Vector3(0,1.25f,1.1f),51,t);
                     Presenter.Subtitle="";
                 }
-                SoundAt(.8f,"drip",seconds);SoundAt(2,"drip",seconds);SoundAt(3.2f,"seal",seconds);
-                SoundAt(6.5f,"step",seconds);SoundAt(7.25f,"step",seconds);SoundAt(8,"step",seconds);
+                SoundAt(.8f,"drip",seconds);SoundAt(2.4f,"drip",seconds);SoundAt(3.5f,"seal",seconds);
+                SoundAt(6.6f,"chain",seconds);
             }
             else if(Current==CryptSequence.Guardian)
             {
@@ -199,18 +217,18 @@ namespace VampireHunter.Crypt
                 if(facing.sqrMagnitude>.01f)chapter.elite.transform.rotation=Quaternion.Slerp(guardianRotation,Quaternion.LookRotation(facing),Smooth(seconds/3));
                 if(seconds<4)
                 {
-                    float t=Smooth(seconds/4);Frame(new Vector3(0,.9f,45),Vector3.Lerp(new Vector3(0,9,-9.9f),new Vector3(0,7.5f,-8.25f),t),45);
+                    float t=Smooth(seconds/4);Frame(new Vector3(0,.9f,45),Vector3.Lerp(new Vector3(-1.1f,4.5f,-9.9f),new Vector3(.6f,3.1f,-6.85f),t),45);
                     Presenter.Subtitle=CryptText.T("The altar feeds the guardian's blood shield.");
                 }
                 else if(seconds<7)
                 {
-                    Frame(Vector3.Lerp(new Vector3(8.1f,.65f,49.2f),new Vector3(8.8f,.8f,49.1f),Smooth((seconds-4)/3)),new Vector3(0,5.8f,-6.38f),45);
+                    Frame(Vector3.Lerp(new Vector3(8.1f,.65f,49.2f),new Vector3(8.8f,.8f,49.1f),Smooth((seconds-4)/3)),new Vector3(-2.3f,2.15f,-5.13f),45);
                     fill.transform.position=new Vector3(8.5f,2.7f,47.5f);fill.color=new Color(.9f,.65f,.41f);
                     Presenter.Subtitle=CryptText.T("A few were kept alive.");
                 }
                 else
                 {
-                    float t=Smooth((seconds-7)/3);Frame(Vector3.Lerp(new Vector3(2,.5f,39),actorPosition,t),Vector3.Lerp(new Vector3(0,9,-9.9f),normalOffset,t),Mathf.Lerp(46,originalFov,t));
+                    float t=Smooth((seconds-7)/3);HandBack(actorPosition+new Vector3(-1.2f,2.9f,-1.7f),guardianPosition+Vector3.up,46,t);
                     Presenter.Subtitle=CryptText.T("Prepare before you approach the ritual.");
                 }
                 SoundAt(.6f,"chain",seconds);SoundAt(3.1f,"seal",seconds);SoundAt(4.5f,"breath",seconds);
@@ -222,24 +240,24 @@ namespace VampireHunter.Crypt
             {
                 if(seconds<3)
                 {
-                    Frame(Vector3.Lerp(actorPosition+Vector3.up*.6f,new Vector3(0,.4f,21),Smooth(seconds/3)),new Vector3(0,7.5f,-8.25f),45);
+                    Frame(Vector3.Lerp(actorPosition+Vector3.up*.6f,new Vector3(0,.4f,21),Smooth(seconds/3)),new Vector3(-1.8f,3.95f,-5.45f),45);
                     Presenter.Subtitle=CryptText.T("The seal answers living blood.");
                 }
                 else if(seconds<7)
                 {
                     float pulse=Mathf.Sin((seconds-3)*8)*.025f;
-                    Frame(actorPosition+Vector3.up*.85f+Vector3.right*pulse,new Vector3(0,4.8f,-5.28f),43);
+                    Frame(actorPosition+Vector3.up*.85f+Vector3.right*pulse,new Vector3(1.65f,1.55f,-3.4f),43);
                     Presenter.Subtitle="";
                 }
                 else if(seconds<10)
                 {
                     Vector3 target=seconds<8.6f?Vector3.Lerp(new Vector3(0,.3f,21),new Vector3(-2,.1f,17),Smooth((seconds-7)/1.6f)):new Vector3(-2.4f,.3f,10);
-                    Frame(target,new Vector3(0,7,-7.7f),46);
+                    Frame(target,new Vector3(1.6f,3.3f,-3.8f),46);
                     Presenter.Subtitle=CryptText.T("Follow the pulse back to the old hunter seal.");
                 }
                 else
                 {
-                    float t=Smooth((seconds-10)/3);Frame(Vector3.Lerp(new Vector3(-2.4f,.3f,10),actorPosition,t),Vector3.Lerp(new Vector3(0,7,-7.7f),normalOffset,t),Mathf.Lerp(46,originalFov,t));
+                    float t=Smooth((seconds-10)/3);HandBack(actorPosition+new Vector3(1.1f,2.4f,-3.35f),actorPosition+Vector3.up,46,t);
                     Presenter.Subtitle="";
                 }
                 float reveal=Mathf.InverseLerp(7,10,seconds);
@@ -314,12 +332,7 @@ namespace VampireHunter.Crypt
             var matrix=GUI.matrix;var color=GUI.color;GUI.matrix=Matrix4x4.Scale(new Vector3(Screen.width/1440f,Screen.height/900f,1));
             if(titleStyle==null){titleStyle=new GUIStyle(GUI.skin.label){font=CryptText.ChineseFont,fontSize=30,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter};smallStyle=new GUIStyle(GUI.skin.label){font=CryptText.ChineseFont,fontSize=18,alignment=TextAnchor.MiddleCenter};}
             float seconds=Seconds;
-            if(Current==CryptSequence.Entrance)
-            {
-                float alpha=Mathf.Min(Mathf.InverseLerp(0,.5f,seconds),1-Mathf.InverseLerp(2.5f,3.5f,seconds));
-                GUI.color=new Color(.82f,.68f,.4f,alpha);GUI.Label(new Rect(300,15,840,44),CryptText.T(Current==CryptSequence.Entrance?"04 / BENEATH THE SEAL":"05 / THE LAST RITUAL"),titleStyle);
-            }
-            else if(Current==CryptSequence.Infection)
+            if(Current==CryptSequence.Infection)
             {
                 float red=seconds<3?0:seconds<7?Mathf.Sin((seconds-3)/4*Mathf.PI)*.14f:0;
                 GUI.color=new Color(.2f,.005f,.015f,red);GUI.DrawTexture(new Rect(0,65,1440,705),Texture2D.whiteTexture);

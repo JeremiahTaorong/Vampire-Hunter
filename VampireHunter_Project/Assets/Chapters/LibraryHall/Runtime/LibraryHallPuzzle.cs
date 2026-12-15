@@ -1,9 +1,8 @@
 using System.Collections;
 using UnityEngine;
 
-// Placeholder puzzle state for the first map pass: once all three shelves are
-// turned and the archive drive has been used, the crypt door swings open.
-// Full B/G/J narrative steps arrive with the interaction pass.
+// The matrix is evaluated at the archive drive. After it latches, the saved
+// solution must leave a path between the foyer checkpoint and the north gate.
 public class LibraryHallPuzzle : MonoBehaviour
 {
     public static LibraryHallPuzzle Instance;
@@ -31,6 +30,13 @@ public class LibraryHallPuzzle : MonoBehaviour
     {
         if (solved) return;
         solved = true;
+        if (requireArchiveDrive)
+        {
+            // The drive locks further rotations. Clear the two return aisles
+            // both on first activation and when restoring an unlocked game.
+            foreach (var pivot in new[] { r1, r2, r3 })
+                if (pivot && !pivot.isOpen && !pivot.IsAnimating) pivot.Toggle();
+        }
         StartCoroutine(OpenDoor());
     }
 

@@ -3,17 +3,35 @@ using UnityEngine.Rendering;
 
 public sealed partial class Room06World
 {
+    readonly System.Collections.Generic.List<Light> votives=new System.Collections.Generic.List<Light>();
+    float nextCinder;
     void Update()
     {
         if(Application.isPlaying && holy)
             holy.SetTextureOffset("_BumpMap",new Vector2(Time.time*.013f,Time.time*.007f));
+        if(!Application.isPlaying || Time.time<nextCinder || RunStorage.ReducedMotion)return;
+        nextCinder=Time.time+.098f;
+        var eye=Camera.main;
+        if(!eye)return;
+        for(int i=0;i<votives.Count;i++)
+        {
+            var lamp=votives[i];
+            if(!lamp || (eye.transform.position-lamp.transform.position).sqrMagnitude>28*28)continue;
+            float t=i*113.73f+Time.time;
+            float a=Mathf.PerlinNoise(i*5.2f,t*5);
+            lamp.intensity=3.4f+a*1.2f;
+            var origin=lamp.transform.position+new Vector3(.13f*Mathf.Sin(t*9),0,.12f*Mathf.Cos(t*16));
+            CombatPresence.Ember(origin,new Vector3(.21f*a,.37f+a*.64f,.08f*Mathf.Cos(t*3)),lamp.color,
+                .017f+.029f*a,.45f+a*.75f);
+            if(a>.52f) CombatPresence.Flare(origin,new Color(lamp.color.r,lamp.color.g,lamp.color.b,.23f),.65f,.45f);
+        }
     }
 
     void BuildAtmosphere()
     {
         if(!kit.atmosphereShader) return;
         mistSurface=new Material(kit.atmosphereShader) {name="Thin chapel air"};
-        mistSurface.SetColor("_BaseColor",new Color(.47f,.57f,.61f,.07f));
+        mistSurface.SetColor("_BaseColor",new Color(.42f,.52f,.64f,.13f));
         mistSurface.SetFloat("_Speed",.023f);
         mistSurface.hideFlags=HideFlags.DontSave;
         generated.Add(mistSurface);
@@ -31,14 +49,14 @@ public sealed partial class Room06World
         main.prewarm=true;
         main.startLifetime=18f;
         main.startSpeed=.06f;
-        main.startSize=new ParticleSystem.MinMaxCurve(4.5f,8f);
+        main.startSize=new ParticleSystem.MinMaxCurve(5.1f,9f);
         main.startColor=Color.white;
         main.maxParticles=96;
         main.simulationSpace=ParticleSystemSimulationSpace.World;
-        var emission=system.emission;emission.rateOverTime=3f;
+        var emission=system.emission;emission.rateOverTime=5f;
         var shape=system.shape;
         shape.shapeType=ParticleSystemShapeType.Box;
-        shape.scale=new Vector3(56,.35f,84);
+        shape.scale=new Vector3(31,.45f,84);
         shape.position=new Vector3(0,.30f,-2);
         var velocity=system.velocityOverLifetime;
         velocity.enabled=true;velocity.x=.06f;velocity.y=0;velocity.z=.035f;

@@ -77,6 +77,8 @@ public sealed class Room06Story : MonoBehaviour
             if (!State.vestryRead) return Room06Localization.Pick("Find Elias's inventory in the eastern vestry.", "前往东侧圣器室寻找Elias Voss的物品清单。");
             if (!State.recordRead) return Room06Localization.Pick("Return to the central lectern and piece together Elias's confession.", "返回中央讲台，拼合Elias Voss的忏悔记录。");
             if (!State.mistUnlocked) return Room06Localization.Pick("Study Blood Mist Dash at the hunter's practice rack.", "在猎人训练架学习血雾冲刺。");
+            if (!State.sealBroken && !Fallen && !UnifiedGameState.LoadCurrent().ActiveSlotBIsBlood(false))
+                return Room06Localization.Pick("Equip Blood Mist Dash [L] before crossing the seal.", "按 [L] 装配血雾冲刺，再穿过北侧封印。");
             if (!State.sealBroken) return Room06Localization.Pick("Send Blood Mist Dash through the red seal.", "使用血雾冲刺穿越红色封印。");
             if (!IsEncounterCleared(4)) return Room06Localization.Pick("Defeat the guardian beyond the blood seal.", "击败血之封印后的精英守卫。");
             if (!State.chapterComplete) return Room06Localization.Pick("Take the north passage to the Throne Room.", "从北侧通道前往王座厅。");
@@ -89,7 +91,7 @@ public sealed class Room06Story : MonoBehaviour
         combat = GetComponent<Room06Combat>();
         string saveDirectory = Environment.GetEnvironmentVariable("ROOM06_SAVE_DIRECTORY");
         storage = new Room06StorySave(DemoChapterRun.DirectoryFor("Chapel") ??
-            (string.IsNullOrWhiteSpace(saveDirectory) ? Application.persistentDataPath : saveDirectory));
+            (string.IsNullOrWhiteSpace(saveDirectory) ? RunStorage.Root : saveDirectory));
         State = storage.Load();
         var arrival = DemoChapterRun.Arrival(6);
         if (arrival != null)
@@ -118,6 +120,7 @@ public sealed class Room06Story : MonoBehaviour
         try
         {
             storage.Write(State);
+            if (CourtyardSave.HasSelectedRun) FieldNotesJournal.Ensure().RecordChapel(State);
             return true;
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException ||
@@ -242,14 +245,18 @@ public sealed class Room06Story : MonoBehaviour
         else State.vestryRead = true;
         Save();
         string body = archive ? Room06Localization.Pick(
-            "A torn page names the villagers ordered north. Its date is two nights earlier than the final entry at the central lectern.\n\nElias planned the taking before he claimed he had no choice. You keep the page to compare with his confession.",
-            "残页上写着被命令送往北殿的村民姓名。日期比中央讲台上最后一则记录早了两夜。\n\nElias Voss在声称别无选择之前，就已经作出了带走他们的安排。你收好残页，准备与他的忏悔对照。") :
+            "A torn order lists villagers by name. They were to be sent to the north sanctuary. A date survives beside Elias's signature.",
+            "残页上列着要送往北殿的村民姓名。纸边已经撕破，Elias 的签名旁还留着日期。") :
             Room06Localization.Pick(
-            "Beside a bloodstained vestment lies an inventory in Elias's hand: one vial of consecrated water, returned unopened; one silver clasp, left behind.\n\nHe knew the cure was still within reach. You take the inventory back to the central lectern.",
-            "染血的祭衣旁放着Elias Voss亲笔写下的清单：圣水一瓶，未开封归还；银扣一枚，留置原处。\n\n他知道治愈的希望依然存在。你带走清单，准备返回中央讲台。");
-        body += State.archiveRead && State.vestryRead ? Room06Localization.Pick(
+            "An inventory in Elias's hand lies beside a bloodstained vestment. One vial of holy water, returned unopened. One silver clasp, left behind.",
+            "染血的祭衣旁压着一张清单。是 Elias 的笔迹。圣水一瓶，未开封归还。银扣一枚，留在原处。");
+        if (!archive && !UnifiedGameState.LoadCurrent().HasClaimed(UnifiedGameState.ChapelAsh))
+            body += Room06Localization.Pick("\n\nA silver box glints between the tombs at the back of the vestry.", "\n\n圣器室深处，两座石棺之间有一只泛着微光的银匣。");
+        body += State.recordRead ? Room06Localization.Pick("\n\nThe confession is already in your journal.", "\n\n忏悔录已记入手札。") :
+            State.archiveRead && State.vestryRead ? Room06Localization.Pick(
             "\n\nBoth pieces of evidence are secured. Return to the central lectern.", "\n\n两处证据均已取得。返回中央讲台。") :
-            Room06Localization.Pick("\n\nThe other wing may hold the missing context.", "\n\n另一侧探索翼或许保留着缺失的线索。");
+            archive ? Room06Localization.Pick("\n\nFind the inventory in the eastern vestry.", "\n\n还要去东侧圣器室找那张清单。") :
+                Room06Localization.Pick("\n\nFind the torn order in the west archive.", "\n\n还要去西侧档案室找那张残页。");
         Show(title, body, new Option(Room06Localization.Pick("Keep the evidence", "收好证据")));
     }
 
@@ -296,41 +303,33 @@ public sealed class Room06Story : MonoBehaviour
     private void CollectCureFragment()
     {
         var unified = UnifiedGameState.LoadCurrent();
-        if (unified.fragmentChapel)
-        {
-            Show(Room06Localization.Pick("Empty alcove", "空壁龛"),
-                Room06Localization.Pick("You already took the cure fragment from this alcove.", "你已经取走了这个角落里的解药碎片。"),
-                new Option(Room06Localization.Pick("Leave", "离开")));
-            return;
-        }
-        unified.fragmentChapel = true;
-        unified.MarkClaimed("room06.cure_fragment");
+        if (!unified.ClaimRelic(UnifiedGameState.ChapelVial)) return;
         UnifiedGameState.SaveCurrent();
         FieldNotesJournal.Ensure().Record("room06.fragment");
         Save();
-        Show(Room06Localization.Pick("Hunter's cure fragment", "猎人的解药碎片"),
-            Room06Localization.Pick("Beneath the collapsed bell stair lies a sealed crystal vial marked with Elias's early seal.\n\nCure fragments held: " + unified.FragmentCount + "/3.",
-                "坍塌的钟楼阶梯角落藏着一只封印完好的水晶药瓶，刻有 Elias Voss 早年的猎人印记。\n\n当前已收集解药碎片：" + unified.FragmentCount + "/3。"),
+        Show(Room06Localization.Pick("Cure fragment   ", "解药碎片   ") + unified.CureCount,
+            Room06Localization.Pick("The vial in the alcove bears Elias's old seal.\n\n",
+                "断阶旁的壁龛里，药瓶上的猎人封印依旧完好。那是 Elias 早年的印记。\n\n") +
+                (unified.FragmentCount == 3 ? Room06Localization.Pick("All three vials are together. Keep them safe.",
+                    "三份解药碎片都在行囊里了。") : Room06Localization.Pick("Still missing   ", "尚缺   ") + unified.MissingVials()),
             new Option(Room06Localization.Pick("Keep the fragment", "收好碎片")));
     }
 
     private void CollectPurificationRelic()
     {
         var unified = UnifiedGameState.LoadCurrent();
-        if (unified.HasClaimed("room06.purification_relic"))
-        {
-            Show(Room06Localization.Pick("Empty reliquary", "空圣物盒"),
-                Room06Localization.Pick("The consecrated ash has already been taken.", "盒中的洁净圣灰已经被取走。"),
-                new Option(Room06Localization.Pick("Leave", "离开")));
-            return;
-        }
-        unified.MarkClaimed("room06.purification_relic");
-        unified.purificationRelics++;
+        if (!unified.ClaimRelic(UnifiedGameState.ChapelAsh)) return;
         UnifiedGameState.SaveCurrent();
+        FieldNotesJournal.Ensure().Record("room06.ash");
         Save();
-        Show(Room06Localization.Pick("Consecrated ash", "便携净化圣物 · 洁净圣灰"),
-            Room06Localization.Pick("A small silver box of consecrated ash survived in the vestry corner.\n\nPress [3] or [L] outside combat to purge " + HunterRules.PurificationRelicReduction + " Corruption (one-time use).",
-                "圣器室深处角落里残留着一盒洁净圣灰。\n\n非战斗状态下按 [3] 或在 [L] 界面使用，可永久清除 " + HunterRules.PurificationRelicReduction + " 点腐化（消耗品）。"),
+        string effect = State.permanentFallen
+            ? Room06Localization.Pick("Ash cannot reverse a permanent fall.", "已永久堕落，圣灰无法逆转。")
+            : Room06Localization.Pick("Outside combat, use [3] or [L] to spend one measure. Each removes up to " +
+                HunterRules.PurificationRelicReduction + " Corruption. The cure fragments stay in your pack.",
+                "脱战后按 [3] 或在 [L] 中使用。每份最多清除 " + HunterRules.PurificationRelicReduction + " 点腐化，不消耗解药碎片。");
+        Show(Room06Localization.Pick("Consecrated ash   ×", "洁净圣灰   ×") + unified.purificationRelics,
+            Room06Localization.Pick("A measure of consecrated ash lay in the vestry's silver box.\n\n",
+                "从圣器室深处的银匣里收起一份洁净圣灰。\n\n") + effect,
             new Option(Room06Localization.Pick("Store in satchel", "收入行囊")));
     }
 
@@ -341,6 +340,12 @@ public sealed class Room06Story : MonoBehaviour
             string body = State.fontUsed ? "Your fingers meet cold stone. The last measure of consecrated water is gone."
                 : "The water draws away from your hand. The blood has taken root beyond its reach.";
             Show("The baptismal font", body, new Option("Leave"));
+            return;
+        }
+        if (State.committedC == 0)
+        {
+            Show("The baptismal font", Room06Localization.Pick("No Corruption to cleanse. The water remains.",
+                "腐化已为零。圣水留在洗礼池中，日后仍可使用。"), new Option("Leave"));
             return;
         }
         Show("The baptismal font",
@@ -366,12 +371,12 @@ public sealed class Room06Story : MonoBehaviour
                 new Option("Leave"));
             return;
         }
-        string blood = "The chalice grants +18 maximum Blood and +25% damage. It adds 12 Corruption.";
+        string blood = "The chalice grants +20 maximum Blood and +25% damage. It adds 12 Corruption.";
         if (State.permanentFallen)
         {
             Show("Altar of the two vows",
                 "The silver clasp has gone cold. The chalice still answers you.\n\n" +
-                "Blood vow: +18 maximum Blood and +25% damage. Your Corruption remains at its limit.",
+                "Blood vow: +20 maximum Blood and +25% damage. Your Corruption remains at its limit.",
                 new Option("Take the blood vow", () => TakeVow(2)), new Option("Leave undecided"));
             return;
         }
@@ -403,7 +408,7 @@ public sealed class Room06Story : MonoBehaviour
         "The same date has been scratched out twice.\n\n" +
         "\"The fever took three more this winter. If one life buys the strength to spare a hundred, how can I refuse it?\"\n\n" +
         "Below the entry is an order for the north gate to be opened after dark.",
-        "The last sheet lists villagers by name. Next to each, a time.\n\n" +
+        "The last sheet lists a time beside each name. The order in the west archive was signed two nights before this entry.\n\n" +
         "\"They would refuse if I asked. I shall bear the decision for them.\"\n\n" +
         "He came back to this font. He knew where the cure lay. Then he signed the order. You fold the list and put it inside your coat."
     };
@@ -413,10 +418,14 @@ public sealed class Room06Story : MonoBehaviour
         Present("record", page);
         if (!State.archiveRead || !State.vestryRead)
         {
-            Show(Room06Localization.Pick("The incomplete confession", "残缺的忏悔录"),
-                Room06Localization.Pick("Pages have been torn from Elias's register. A note points to the western archive and the inventory kept in the eastern vestry.\n\nRecover both clues before judging his final entry.",
-                    "Elias Voss的记录中有几页被撕去了。一张便条指向西侧档案室，以及保存在东侧圣器室的物品清单。\n\n找到两处线索，才能读懂他最后的记录。"),
-                new Option(Room06Localization.Pick("Search the two wings", "前往两翼调查")));
+            string missing = State.archiveRead
+                ? Room06Localization.Pick("The order bears a date. Find the inventory in the eastern vestry to compare the two.", "残页上的日期还在。去东侧圣器室找到清单，再回来对照。")
+                : State.vestryRead
+                    ? Room06Localization.Pick("The inventory mentions no names. Look for the missing page in the west archive.", "清单里没有人名。去西侧档案室找回被撕走的那一页。")
+                    : Room06Localization.Pick("Pages have been torn from Elias's register. A note points to the west archive and the inventory in the eastern vestry.",
+                        "Elias 的记录中有几页被撕去了。一张便条指向西侧档案室，以及东侧圣器室里的物品清单。");
+            Show(Room06Localization.Pick("The incomplete confession", "残缺的忏悔录"),missing,
+                new Option(Room06Localization.Pick("Keep searching", "继续调查")));
             return;
         }
         if (page < Pages.Length - 1)
@@ -512,16 +521,20 @@ public sealed class Room06Story : MonoBehaviour
             State.towerDiscovered = true;
             Save();
         }
+        bool taken = UnifiedGameState.LoadCurrent().fragmentChapel;
         Show(Room06Localization.Pick("Collapsed bell stair", "坍塌的钟楼阶梯"),
-            Room06Localization.Pick("Fallen stonework seals the upper bell tower. Scratched into the side pillar is a note from Elias:\n\n\"If the stair gives way, check the alcove corner just north of this post. I left the last cure vial there.\"",
-                "坍塌的石块已经彻底封死了通往钟楼上层的阶梯。一旁石柱上刻着 Elias Voss 留下的字迹：\n\n“若楼梯塌陷，查看此柱北侧的壁龛角落，我把最后一份解药残片留在那里了。”"),
-            new Option(Room06Localization.Pick("Search the nearby corner", "查看附近角落")));
+            taken ? Room06Localization.Pick("The stair is blocked. You already recovered the vial from the alcove to the north.",
+                "石阶已经坍塌。北侧壁龛里的解药碎片已经收好了。") :
+                Room06Localization.Pick("The stair is blocked. Elias scratched a note into the pillar.\n\n“Look in the alcove just north of this post. I hid a vial there.”",
+                "石阶已经坍塌。一旁石柱上留着 Elias 的字迹。\n\n“往北走几步，看看壁龛。我把药瓶藏在了那里。”"),
+            new Option(Room06Localization.Pick("Step away", "离开石柱")));
     }
 
     private void ReturnRoute()
     {
-        Show("The crypt stair",
-            "The stair descends to the Blood Ritual Hall. From there you can retrace your steps to the Library and its sealed archive.",
+        Show("The crypt stair", Room06Localization.Pick(
+            "Descend to the ritual hall. Go south through the crypt to return to the library and courtyard.",
+            "沿阶梯返回血祭大厅。穿过墓穴向南走，可经图书馆返回庭院。"),
             new Option("Descend to the crypt", () => Travel("return")), new Option("Stay in the chapel"));
     }
 
@@ -538,9 +551,12 @@ public sealed class Room06Story : MonoBehaviour
                 "北殿守卫仍占据着通道。击败它后才能进入王座厅。"));
             return;
         }
+        var inventory = UnifiedGameState.LoadCurrent();
         Show("The throne passage",
-            "A draft carries the smell of iron from the upper hall. The list of names weighs against your chest.\n\n" +
-            "Continue toward Elias. You can still return to the bell stair or the Library before committing to the final confrontation.",
+            Room06Localization.Pick("The names are in your pocket. The passage leads to Elias. You can still turn back until you seal the final altar.\n\nCure fragments   ",
+                "名单贴在胸口，通道尽头便是 Elias。封闭终局祭坛前仍可原路返回。\n\n解药碎片   ") + inventory.CureCount +
+            (inventory.FragmentCount < 3 ? Room06Localization.Pick("   ·   Missing   ", "   ·   尚缺   ") + inventory.MissingVials() : "") +
+            Room06Localization.Pick("\nConsecrated ash   ×", "\n洁净圣灰   ×") + inventory.purificationRelics,
             new Option("Continue to the Throne Room", () =>
             {
                 if (State.combatInProgress || !IsEncounterCleared(4)) return;
@@ -583,11 +599,21 @@ public sealed class Room06Story : MonoBehaviour
     {
         Present("restart");
         Show("Start a fresh chapter?",
-            Room06Localization.Pick("This replaces your chapel save, including all four encounters, clues, supplies, altar vow and seal. You will start again at the southern forecourt.",
-                "这将替换礼拜堂存档，包括四场遭遇、线索、补给、祭坛誓约和封印进度。你将从南侧前庭重新开始。"),
+            Room06Localization.Pick("Restart at the forecourt. Fights, clues, supplies, vow and seal will reset. Collected vials and remaining ash stay with you.",
+                "从南侧前庭重新开始。四场遭遇、线索、补给、誓约与封印将重置。已收集的解药碎片和剩余圣灰会保留。"),
             new Option("Keep playing"), new Option("Replace save and restart", () =>
             {
                 State = new Room06StoryState();
+                if (CourtyardSave.HasSelectedRun)
+                {
+                    FieldNotesJournal.Ensure().ResetChapelNotes();
+                    var inventory = UnifiedGameState.LoadCurrent();
+                    inventory.bloodMistUnlocked = inventory.slotBIsBlood = false;
+                    inventory.chapelAltarVow = 0;
+                    inventory.committedC = State.committedC;
+                    inventory.permanentFallen = State.permanentFallen;
+                    UnifiedGameState.SaveCurrent();
+                }
                 PendingC = 0;
                 TemporaryFallen = false;
                 Save();

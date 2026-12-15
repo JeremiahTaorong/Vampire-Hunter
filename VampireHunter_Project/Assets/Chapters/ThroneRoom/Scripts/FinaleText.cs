@@ -78,12 +78,8 @@ namespace VampireHunter.Finale
 
         public static string T(string text)
         {
-            if (string.IsNullOrEmpty(text)) return text;
+            if (!CourtyardText.Chinese || string.IsNullOrEmpty(text)) return text;
             if (Map.TryGetValue(text, out var zh)) return zh;
-            if (text.StartsWith("Sealing the route closes the library and bell tower. Cure fragments: "))
-                return "封印退路后将无法返回藏书大厅与钟楼。当前解药碎片：" + text.Substring(67);
-            if (text.StartsWith("Final preparation\nCure fragments  "))
-                return "终战准备\n解药碎片  " + text.Substring(34).Replace("Return route open", "退路敞开");
             if (text.StartsWith("You have already studied: "))
                 return "你已经查看过：" + text.Substring(26);
             if (text.StartsWith("HP   ")) return "生命   " + text.Substring(5);

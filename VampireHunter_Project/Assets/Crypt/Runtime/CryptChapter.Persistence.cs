@@ -33,6 +33,21 @@ namespace VampireHunter.Crypt
                 || float.IsNaN(value.essenceY) || float.IsInfinity(value.essenceY) || float.IsNaN(value.essenceZ) || float.IsInfinity(value.essenceZ));
         }
 
+        internal static CryptProgress ReadJournalProgress(string file)
+        {
+            foreach (var candidate in new[] { file, file + ".bak" })
+            {
+                try
+                {
+                    if (!File.Exists(candidate)) continue;
+                    var value = JsonUtility.FromJson<CryptProgress>(File.ReadAllText(candidate));
+                    if (ValidProgress(value)) return value;
+                }
+                catch (Exception error) when (IsStorageError(error)) { }
+            }
+            return null;
+        }
+
         bool WriteProgress(CryptProgress value)
         {
             try

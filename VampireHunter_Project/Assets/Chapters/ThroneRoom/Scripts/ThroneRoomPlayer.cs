@@ -445,20 +445,41 @@ public class ThroneRoomPlayer : MonoBehaviour
     public const int BloodDashCost = HunterRules.BloodMistCost;
     bool UsesBloodPact => director != null && director.StanceChosen && director.AcceptedPower;
 
+    // Keep the skill cards and the command handlers on the same source of truth.
+    public bool SlotAUsesBlood
+    {
+        get
+        {
+            var state = UnifiedGameState.LoadCurrent();
+            return (director && director.IsFallen) || state.ActiveSlotAIsBlood() || !state.CanUseHolyA;
+        }
+    }
+
+    public bool SlotBUsesBlood
+    {
+        get
+        {
+            // Older checkpoints could already be sealed with Silver Dash equipped.
+            // The arena requires Mist. Leave the player's saved loadout untouched.
+            if (director && (director.IsFallen || director.FinalArenaLocked)) return true;
+            var state = UnifiedGameState.LoadCurrent();
+            return state.ActiveSlotBIsBlood() || !state.CanUseHolyB;
+        }
+    }
+
+    public float SlotACooldown => SlotAUsesBlood ? BloodBurstCooldownRemaining : Mathf.Max(0, holyWaterCooldown);
+    public float SlotBCooldown => SlotBUsesBlood ? BloodMistCooldownRemaining : Mathf.Max(0, silverDashCooldown);
+
     void TriggerSlotA()
     {
-        var unified = UnifiedGameState.LoadCurrent();
-        bool useBlood = (director != null && director.IsFallen) || unified.ActiveSlotAIsBlood(director != null && director.TemporaryFallen);
-        if (!useBlood && unified.CanUseHolyA) CastHolyWater();
-        else BloodBurst();
+        if (SlotAUsesBlood) BloodBurst();
+        else CastHolyWater();
     }
 
     void TriggerSlotB()
     {
-        var unified = UnifiedGameState.LoadCurrent();
-        bool useBlood = (director != null && director.IsFallen) || unified.ActiveSlotBIsBlood(director != null && director.TemporaryFallen);
-        if (!useBlood && unified.CanUseHolyB) CastSilverDash();
-        else BloodMistDash();
+        if (SlotBUsesBlood) BloodMistDash();
+        else CastSilverDash();
     }
 
     void TryStartHealChannel(HealChannel kind)
@@ -837,7 +858,9 @@ public class ThroneRoomPlayer : MonoBehaviour
             hitRecoilDistance = amount >= 18 ? 0.74f : 0.43f;
         }
         ThroneRoomCombatImpact.Spawn(transform.position+Vector3.up*1.1f, true,amount>=18?1.05f:0.65f);
+        int previous=health;
         health = Mathf.Max(0, health - amount);
+        CombatPresence.Hit(transform,boss?boss.transform:null,previous-health,amount>=18,health==0,false);
         if (health == 0 && director != null) director.HandlePlayerDefeated(this);
     }
 

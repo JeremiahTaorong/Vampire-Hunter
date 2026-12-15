@@ -57,6 +57,7 @@ public partial class ThroneRoomPresentation
         if (steppingFoot != 0 && Time.time - stepStarted >= stepDuration)
         {
             ref FootPlant landed = ref (steppingFoot < 0 ? ref leftPlant : ref rightPlant);
+            if(!mentor && steps && footworkVelocity.sqrMagnitude>.04f)SoundStep();
             landed.position = landed.destination;
             landed.heading = transform.rotation;
             steppingFoot = 0;

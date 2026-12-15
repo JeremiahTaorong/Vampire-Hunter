@@ -10,6 +10,9 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
     public static SkillLoadoutOverlay Instance { get; private set; }
     public static bool IsOpen => Instance && Instance.open;
 
+    int openedFrame = -1, closedFrame = -1;
+    public static bool BlocksInput => IsOpen || (Instance && Instance.closedFrame == Time.frameCount);
+
     bool open;
     bool inCombat;
     Action onChanged;
@@ -31,12 +34,15 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
     {
         if (combatActive)
         {
-            feedback = T("Cannot swap skills or purify during combat.", "战斗中无法调整技能配置或使用净化圣物。");
+            feedback = T("Cannot swap skills or purify during combat.", "战斗中无法装配技能或使用洁净圣灰。");
             feedbackUntil = Time.unscaledTime + 3.5f;
             return;
         }
+        if (FieldNotesJournal.BlocksInput || DemoPauseMenu.BlocksInput || DemoGameplayGate.Traveling) return;
+        feedback = null;
         inCombat = false;
         onChanged = changedCallback;
+        openedFrame = Time.frameCount;
         open = true;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -44,15 +50,39 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
 
     public void Close()
     {
+        if (!open) return;
         open = false;
+        closedFrame = Time.frameCount;
+        onChanged = null;
     }
 
     void Update()
     {
-        if (!open) return;
+        if (!open || openedFrame == Time.frameCount) return;
         if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.L))
             Close();
+        else if (Input.GetKeyDown(KeyCode.Alpha3)) UseAsh();
     }
+
+    int lastAshFrame = -1;
+    internal bool UseAsh()
+    {
+        if (!open || lastAshFrame == Time.frameCount) return false;
+        lastAshFrame = Time.frameCount;
+        var state = UnifiedGameState.LoadCurrent();
+        feedbackUntil = Time.unscaledTime + 3.5f;
+        if (!state.TryUsePurificationRelic(inCombat, out int reduced, out var en, out var zh))
+        {
+            feedback = T(en, zh);
+            return false;
+        }
+        UnifiedGameState.SaveCurrent();
+        feedback = state.AshReceipt(reduced);
+        onChanged?.Invoke();
+        return true;
+    }
+
+    void OnDisable() => Close();
 
     void OnGUI()
     {
@@ -74,7 +104,7 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
         var sectionStyle = MakeStyle(18, true, true, TextAnchor.MiddleLeft);
         var bodyStyle = MakeStyle(15, false, false, TextAnchor.MiddleLeft);
 
-        GUI.Label(new Rect(28, 18, w - 56, 38), T("HUNTER LOADOUT & RELICS", "猎人技能装配与净化圣物"), titleStyle);
+        GUI.Label(new Rect(28, 18, w - 56, 38), T("HUNTER LOADOUT & RELICS", "技能装配与随身物品"), titleStyle);
         StoryUi.GoldLine(new Rect(240, 58, 260, 4));
 
         // Summary bar
@@ -82,8 +112,8 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
             ? T("Holy Vow", "圣誓")
             : state.chapelAltarVow == 2 ? T("Blood Vow", "血誓") : T("None", "未立誓");
         string summary = string.Format(
-            T("Fragments: {0}/3   •   Potions: {1}/{2}   •   Relics: {3}   •   Vow: {4}",
-              "解药碎片：{0}/3   •   药剂：{1}/{2}   •   净化圣物：{3}   •   誓约：{4}"),
+            T("Cure {0}/3   ·   Potions {1}/{2}   ·   Ash ×{3}   ·   {4}   ·   Journal [J]",
+              "解药碎片  {0}/3   ·   药剂  {1}/{2}   ·   洁净圣灰  ×{3}   ·   {4}   ·   线索见手札 [J]"),
             state.FragmentCount, state.potions, HunterRules.MaxPotions, state.purificationRelics, vowText);
         GUI.Label(new Rect(36, 72, w - 72, 26), summary, MakeStyle(14, false, false, TextAnchor.MiddleCenter));
 
@@ -131,29 +161,16 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
                 onChanged?.Invoke();
             });
 
-        // Purification Relic section
-        GUI.Label(new Rect(36, 368, w - 72, 26), T("CARRYABLE PURIFICATION RELIC  [3]", "便携净化圣物  [3]"), sectionStyle);
-        DrawOptionButton(new Rect(36, 398, w - 72, 56),
-            string.Format(T("Use Consecrated Ash ({0} held) — Remove {1} Corruption", "使用洁净圣灰（剩余 {0}）— 清除 {1} 点腐化"),
-                state.purificationRelics, HunterRules.PurificationRelicReduction),
-            state.permanentFallen
-                ? T("Unavailable in Permanent Fallen form.", "永久堕落状态无法使用净化圣物。")
-                : T("Non-combat only. Permanently consumed on use.", "仅限非战斗使用，消耗后不刷新。"),
-            false, !state.permanentFallen && state.infected && state.purificationRelics > 0 && state.committedC > 0, () =>
-            {
-                if (state.TryUsePurificationRelic(inCombat, out int reduced, out string en, out string zh))
-                {
-                    UnifiedGameState.SaveCurrent();
-                    feedback = string.Format(T("Purified -{0} Corruption (Now {1}/100).", "已净化 -{0} 腐化（当前 {1}/100）。"), reduced, state.committedC);
-                    feedbackUntil = Time.unscaledTime + 3.5f;
-                    onChanged?.Invoke();
-                }
-                else
-                {
-                    feedback = T(en, zh);
-                    feedbackUntil = Time.unscaledTime + 3.5f;
-                }
-            });
+        bool usable = state.CanUseAsh(inCombat, out string en, out string zh);
+        GUI.Label(new Rect(36, 368, w - 72, 26),
+            T("CONSECRATED ASH", "洁净圣灰") + "  ×" + state.purificationRelics + "     ·     " +
+            (state.infected ? T("Corruption  ", "腐化  ") + state.committedC + "/100" : T("Uninfected", "未感染")), sectionStyle);
+        DrawOptionButton(new Rect(36, 398, w - 72, 58),
+            usable ? string.Format(T("[3] Use one   ·   Corruption {0} → {1}", "[3] 使用一份   ·   腐化 {0} → {1}"),
+                state.committedC, state.committedC - state.AshReduction) : T(en, zh),
+            string.Format(T("Outside combat only. Removes up to {0} Corruption. Cure fragments are kept.",
+                "仅限脱战后使用，每份最多清除 {0} 点腐化。解药碎片单独保留。"), HunterRules.PurificationRelicReduction),
+            false, usable, () => UseAsh(), false);
 
         if (!string.IsNullOrEmpty(feedback) && Time.unscaledTime < feedbackUntil)
             GUI.Label(new Rect(36, 462, w - 72, 22), feedback, MakeStyle(14, false, true, TextAnchor.MiddleCenter));
@@ -166,7 +183,7 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
         GUI.depth = oldDepth;
     }
 
-    void DrawOptionButton(Rect rect, string title, string desc, bool selected, bool enabled, Action onClick)
+    void DrawOptionButton(Rect rect, string title, string desc, bool selected, bool enabled, Action onClick, bool skill = true)
     {
         bool hover = enabled && rect.Contains(Event.current.mousePosition);
         Color border = selected ? StoryUi.Gold : hover ? new Color(0.75f, 0.62f, 0.35f) : new Color(0.28f, 0.24f, 0.19f);
@@ -181,11 +198,11 @@ public sealed class SkillLoadoutOverlay : MonoBehaviour
         var dStyle = MakeStyle(12, false, false, TextAnchor.UpperLeft);
         if (!enabled)
         {
-            tStyle.normal.textColor = new Color(0.45f, 0.43f, 0.40f);
-            dStyle.normal.textColor = new Color(0.38f, 0.36f, 0.34f);
+            tStyle.normal.textColor = new Color(.73f,.68f,.6f);
+            dStyle.normal.textColor = new Color(.66f,.63f,.57f);
         }
 
-        string tag = selected ? T("  [EQUIPPED]", "  [已装配]") : !enabled ? T("  [LOCKED]", "  [未解锁/不可用]") : "";
+        string tag = !skill ? "" : selected ? T("  [EQUIPPED]", "  [已装配]") : !enabled ? T("  [LOCKED]", "  [不可用]") : "";
         GUI.Label(new Rect(rect.x + 12, rect.y + 8, rect.width - 24, 22), title + tag, tStyle);
         GUI.Label(new Rect(rect.x + 12, rect.y + 32, rect.width - 24, rect.height - 36), desc, dStyle);
 

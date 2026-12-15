@@ -33,7 +33,7 @@ public static class FormalMazePlayProbe
     {
         if (!SessionState.GetBool(Marker, false) && !SessionState.GetBool(FoyerMarker, false) &&
             !SessionState.GetBool(OccupancyMarker, false)) return;
-        deadline = EditorApplication.timeSinceStartup + 120;
+        deadline = EditorApplication.timeSinceStartup + 240;
         EditorApplication.update += Tick;
     }
     static bool started;
@@ -147,10 +147,21 @@ public static class FormalMazePlayProbe
             yield return Walk(behind[i], "cross " + shelves[i].shelfId);
         }
         Check(Path(new Vector3(21,0,3.5f), out _), "return path to foyer with all three open");
+        Check(!arrival.Inspect(CourtyardLibraryArrival.Station.Drive) && !chapter.State.libraryUnlocked,
+            "opening all three shelves gives access but does not solve the matrix");
+        arrival.ClosePage();
+        yield return Walk(behind[1], "backtrack to the far side of R2");
+        yield return TurnFromFarSide(1);
+        yield return Walk(behind[2], "return to the far side of R3");
+        yield return TurnFromFarSide(2);
+        Check(puzzle.ShelvesInPosition && !puzzle.solved, "matrix is set before operating the drive");
         yield return Read(CourtyardLibraryArrival.Station.Drive);
         yield return new WaitForSeconds(2.1f);
+        Check(puzzle.solved && Path(new Vector3(21,0,3.5f), out _),
+            "operating the drive leaves the route back to the foyer open");
+        Check(!arrival.TryRotateNearby(), "solved archive cannot be locked again");
         yield return Walk(new Vector3(20.65f,0f,28.88f), "cross crypt threshold");
-        Check(arrival.Inspect(CourtyardLibraryArrival.Station.Crypt), "inspect Crypt");
+        Check(arrival.TryInspectNearby(), "E at the north gate selects the crypt");
         Check(chapter.State.libraryComplete, "crypt passage completes investigation");
 
         // Verify diagonal wall sliding via FormalCombat.Hunter.moveInput
@@ -171,6 +182,17 @@ public static class FormalMazePlayProbe
         }
 
         Finish(failures == 0 ? 0 : 1);
+
+        IEnumerator TurnFromFarSide(int index)
+        {
+            var pivot = shelves[index];
+            var center = root.InverseTransformPoint(pivot.transform.position);
+            if (clicker.NearbyShelf() != pivot)
+                yield return Walk(new Vector3(center.x, 0, center.z + 2.4f), "approach far side of " + pivot.shelfId);
+            Check(clicker.NearbyShelf() == pivot && arrival.TryRotateNearby(),
+                "Q returns " + pivot.shelfId + " from the far side at " + root.InverseTransformPoint(agent.transform.position) + " pivot " + center);
+            yield return new WaitForSeconds(pivot.duration + .65f);
+        }
 
         IEnumerator SetShelves(int state)
         {

@@ -5,7 +5,7 @@ namespace VampireHunter.Finale
 
 static class ThroneRoomSound
 {
-    static readonly AudioClip[] Blade = Resources.LoadAll<AudioClip>("Sfx/Blade");
+    static readonly AudioClip[] Blade = { Load("Blade/Swing01"), Load("Blade/Swing02"), Load("Blade/Swing03") };
     static readonly AudioClip[] Steel = Resources.LoadAll<AudioClip>("Sfx/Steel");
     static readonly AudioClip[] Hit = Resources.LoadAll<AudioClip>("Sfx/Hit");
     static readonly AudioClip Deflect = Load("Deflect");
@@ -27,7 +27,7 @@ static class ThroneRoomSound
     {
         if (deflect) PlayAt(Deflect, position, 0.66f);
         else if (landing) PlayAt(Landing, position, Mathf.Lerp(0.26f, 0.49f, strength));
-        else if (hit) PlayAt(Next(Hit, ref hitIndex), position, Mathf.Lerp(0.33f, 0.53f, strength));
+        else if (hit) PlayAt(Next(Hit, ref hitIndex), position, Mathf.Lerp(0.13f, 0.22f, strength));
         else PlayAt(Next(Steel, ref steelIndex), position, 0.43f);
     }
 

@@ -14,7 +14,7 @@ using VampireCombatTest;
 public static class HolyAndHiddenCVerification
 {
     const string Pending = "Vampire.HolyAndHiddenCVerification";
-    const string Evidence = "Evidence/holy-skills-hidden-c-20261207";
+    static string Evidence => RunStorage.Isolated ? "Evidence/RC/holy" : "Evidence/holy-skills-hidden-c-20261207";
     static readonly Stack<IEnumerator> Steps = new Stack<IEnumerator>();
     static int passed, failed;
     static double deadline, waitUntil;
@@ -105,7 +105,7 @@ public static class HolyAndHiddenCVerification
         Steps.Clear();
         if (!string.IsNullOrEmpty(testSlot))
         {
-            string path = Path.Combine(Application.persistentDataPath, testSlot + ".json");
+            string path = Path.Combine(RunStorage.Root, testSlot + ".json");
             if (File.Exists(path)) File.Delete(path);
             if (File.Exists(path + ".bak")) File.Delete(path + ".bak");
         }
@@ -126,7 +126,7 @@ public static class HolyAndHiddenCVerification
         testSlot = "holy-hiddenc-qa-" + DateTime.UtcNow.Ticks;
         CourtyardSave.Slot = testSlot;
 
-        yield return WaitUntil(() => !CinematicChapterReveal.IsPlaying);
+        yield return WaitUntil(() => !CinematicChapterReveal.IsPlaying && !CinematicChapterReveal.BlocksInput, 30f);
         var combat = flow.GetComponent<FormalCombat>();
         var hunter = combat.Hunter;
         var agent = flow.GetComponent<NavMeshAgent>();

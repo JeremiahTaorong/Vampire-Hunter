@@ -1059,11 +1059,13 @@ public static class CourtyardRebuild20261110
     {
         var table = Group("Camp table", decor);
         table.position = V(-20.5f, 2.4f);
-        Shape("Table top", table, table.position + Vector3.up * .95f, new Vector3(2.8f, .14f, 1.5f), wood, PrimitiveType.Cube, true);
+        CampTimberBake.Apply(Shape("Table top", table, table.position + Vector3.up * .95f, new Vector3(2.8f, .14f, 1.5f), wood, PrimitiveType.Cube, true), "Oak camp tabletop");
         foreach (float x in new[] { -1.1f, 1.1f })
         {
-            Shape("Table trestle", table, table.position + new Vector3(x, .45f, 0f), new Vector3(.18f, .9f, 1.3f), wood);
-            Shape("Bench", table, table.position + new Vector3(x, .42f, 1.35f), new Vector3(.4f, .12f, 2.4f), wood);
+            CampTimberBake.Apply(Shape("Table trestle", table, table.position + new Vector3(x, .45f, 0f), new Vector3(.18f, .9f, 1.3f), wood), "Camp trestle");
+            var bench = Shape("Bench", table, table.position + new Vector3(0, .42f, Mathf.Sign(x)*1.12f), new Vector3(.4f, .12f, 2.4f), wood);
+            bench.transform.rotation = Quaternion.Euler(0,90,0);
+            CampTimberBake.Apply(bench,"Oak camp bench");
         }
         Reuse("Assets/Viking Village/Prefabs/Props/pf_barrels_01.prefab", decor, V(-26f, -.2f), 1.7f, Rand(0, 360));
         Reuse("Assets/Viking Village/Prefabs/Props/pf_barrels_02.prefab", decor, V(-25f, 1.4f), 1.5f, Rand(0, 360));
@@ -1074,7 +1076,10 @@ public static class CourtyardRebuild20261110
         Reuse("Assets/Viking Village/Prefabs/Props/pf_shield_01.prefab", decor, V(-18.5f, -.6f), 1f, 60);
         for (int i = 0; i < 4; i++)
         {
-            var c = Shape("Camp crate", decor, V(-22.8f + i * .9f, 2.1f + (i % 2) * .9f, .38f), new Vector3(.8f, .7f, .8f), wood);
+            Vector3 pos = i == 1 ? V(-22.6f,3.12f,.35f) : i == 2 ? V(-23.56f,2.12f,.35f) :
+                V(-22.6f,2.14f,i==3 ? 1.05f : .35f);
+            var c = Shape("Camp crate", decor, pos, new Vector3(.8f, .7f, .8f), wood);
+            CampTimberBake.Apply(c,"Bound supply crate");
             c.transform.rotation = Quaternion.Euler(0, Rand(-10f, 10f), 0);
         }
         BannerEmblem(V(-28.5f, 3.5f), 90f, 1.2f, 2.8f);
@@ -1160,10 +1165,10 @@ public static class CourtyardRebuild20261110
     static void Torch(Vector3 pos, float strength = 3.5f)
     {
         var t = Group("Warm iron brazier", decor);
-        Shape("Iron post", t, pos + Vector3.up * .7f, new Vector3(.12f, 1.4f, .12f), iron, PrimitiveType.Cylinder);
+        Shape("Iron post", t, pos + Vector3.up * .7f, new Vector3(.12f, .7f, .12f), iron, PrimitiveType.Cylinder);
         Shape("Stone foot", t, pos + Vector3.up * .12f, new Vector3(.6f, .24f, .6f), stone);
-        Shape("Brazier bowl", t, pos + Vector3.up * 1.45f, new Vector3(.5f, .18f, .5f), iron, PrimitiveType.Sphere);
-        BrazierFire(t, pos + Vector3.up * 1.35f, strength);
+        HeritageLandmarks.FinishIronwork(Shape("Brazier bowl", t, pos + Vector3.up * 1.45f, new Vector3(.5f, .18f, .5f), iron, PrimitiveType.Sphere));
+        BrazierFire(t, pos + new Vector3(.1284f, 1.21f, .1536f), strength);
     }
 
     static void BrazierFire(Transform parent, Vector3 flame, float strength)
@@ -1234,7 +1239,7 @@ public static class CourtyardRebuild20261110
         foreach (var light in fire.GetComponentsInChildren<Light>(true)) UnityEngine.Object.DestroyImmediate(light);
         foreach (var mesh in fire.GetComponentsInChildren<MeshRenderer>(true)) mesh.enabled = false;
         foreach (var ps in fire.GetComponentsInChildren<ParticleSystem>(true)) { ps.Simulate(2f, true, true, true); ps.Play(true); }
-        var l = t.gameObject.AddComponent<Light>();
+        var l = Group("Campfire glow", t).gameObject.AddComponent<Light>();
         l.type = LightType.Point; l.color = new Color(1, .52f, .2f); l.range = 12; l.intensity = 8; l.shadows = LightShadows.None;
         l.transform.position = pos + Vector3.up * 1.2f;
     }
@@ -1284,6 +1289,7 @@ public static class CourtyardRebuild20261110
             FountainJet(c + new Vector3(Mathf.Sin(a) * .55f * F, 2.2f, Mathf.Cos(a) * .55f * F),
                         c + new Vector3(Mathf.Sin(a) * 2.4f * F, 1.0f, Mathf.Cos(a) * 2.4f * F), .05f);
         }
+        HeritageLandmarks.FinishBasin(env,decor,c);
         Block("Basin collision", c + Vector3.up * .45f, new Vector3(8.6f * F, .9f, 8.6f * F));
     }
 
@@ -1363,11 +1369,11 @@ public static class CourtyardRebuild20261110
             new Vector3(.65f, .65f, .42f), yaw);
         shaft.transform.SetParent(pier, true);
         Shape("Pier stepped foot", pier, foot + Vector3.up * .085f, new Vector3(.92f, .19f, .92f), wallB);
-        Shape("Pier thick cap", pier, foot + Vector3.up * 1.46f, new Vector3(1.02f, .27f, .94f), wallA);
-        Shape("Pier raised cap rim", pier, foot + Vector3.up * 1.615f, new Vector3(.86f, .10f, .81f), stone);
+        HeritageLandmarks.FinishIronwork(Shape("Pier thick cap", pier, foot + Vector3.up * 1.46f, new Vector3(1.02f, .27f, .94f), wallA));
+        HeritageLandmarks.FinishIronwork(Shape("Pier raised cap rim", pier, foot + Vector3.up * 1.615f, new Vector3(.86f, .10f, .81f), stone));
         Shape("Brazier foot", pier, foot + Vector3.up * 1.72f, new Vector3(.31f, .10f, .31f), iron, PrimitiveType.Cylinder);
-        Shape("Brazier iron bowl", pier, foot + Vector3.up * 1.81f, new Vector3(.57f, .14f, .57f), iron, PrimitiveType.Sphere);
-        BrazierFire(pier, foot + new Vector3(.10f, 1.56f, .15f), 4.4f);
+        HeritageLandmarks.FinishIronwork(Shape("Brazier iron bowl", pier, foot + Vector3.up * 1.81f, new Vector3(.57f, .14f, .57f), iron, PrimitiveType.Sphere));
+        BrazierFire(pier, foot + new Vector3(.1284f, 1.5464f, .1536f), 4.4f);
     }
 
     static readonly Vector2[] Promenade = {new Vector2(-49,-26),new Vector2(-40,-24),new Vector2(-30,-22),new Vector2(-20,-20),new Vector2(-9,-17),new Vector2(4,-15)};
@@ -1449,7 +1455,7 @@ public static class CourtyardRebuild20261110
         Stairs("Chapel stairs", 31f, -6.8f, -3f, 8f, 0f, 1f, 5);
         Architecture("collapsed-gothic-chapel-ruin", V(31f, 5f, 1f), new Vector3(14f, 15.5f, 12f), 220);
         Block("Chapel footprint", V(31f, 5f, 6f), new Vector3(10f, 12f, 8f));
-        EmissiveWindow(V(29.6f, 3.8f, 7f), 220f, 2.6f, 4.8f, new Color(1f, .62f, .28f));
+        // The ruined arch is open to the sky.
         ChapelGraveyard();
 
         Platform("East exit ledge", 29f, 40f, -22f, -7f, .3f, paving, stone);
@@ -1642,7 +1648,10 @@ public static class CourtyardRebuild20261110
         {
             float x=i<12?-42f:43f,z=-15+(i%12)*4.5f;
             if(i>=12 && z>-4f && z<23f)continue;
-            Reuse(props+"pf_boulder_01.prefab",decor,V(x,z,H(x,z)-2),Rand(8,13),Rand(0,360));
+            // The new landing cuts through the older line of background rocks.
+            var basePoint = i==13 ? new Vector3(44,-5.31f,-10.5f) :
+                i==14 ? new Vector3(44.2f,-3.37f,-6.85f) : V(x,z,H(x,z)-2);
+            Reuse(props+"pf_boulder_01.prefab",decor,basePoint,Rand(8,13),Rand(0,360));
         }
         for(int i=0;i<60;i++)
         {

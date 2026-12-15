@@ -139,8 +139,15 @@ public partial class ThroneRoomPresentation : MonoBehaviour
     Vector3 lastEchoPosition;
     int echoesLeft;
 
+    readonly FootContacts stepContacts=new FootContacts();
+    AudioSource steps;
     void Start()
     {
+        if(!mentor)
+        {
+            steps=gameObject.AddComponent<AudioSource>();
+            steps.playOnAwake=false;
+        }
         var visual = GetComponent<ThroneRoomVisualAnimator>();
         animator = visual != null && visual.animator != null ? visual.animator : GetComponentInChildren<Animator>();
         groundSlashAvailable = animator != null && animator.HasState(0, ThroneRoomVisualAnimator.GroundSlashState);
@@ -264,6 +271,19 @@ public partial class ThroneRoomPresentation : MonoBehaviour
 
     void LateUpdate()
     {
+        if(steps && stepContacts.Tick(transform,animator,!IsDodging && !Airborne && !UsesDuelFootwork && director && !director.IsEnding))
+            SoundStep();
+        PoseFrame();
+    }
+
+    void SoundStep()
+    {
+        var sample=stepContacts.Sample(false);
+        if(steps && sample)steps.PlayOneShot(sample,.32f);
+    }
+
+    void PoseFrame()
+    {
         if(layeredBones!=null)
         {
             for(int i=0;i<layeredBones.Length;i++)if(layeredBones[i]!=null)
@@ -382,6 +402,8 @@ public partial class ThroneRoomPresentation : MonoBehaviour
                 bool heroReturnCut = !mentor && swingSide == 0;
                 float trailEnd = heroReturnCut || counterSwing ? 0.43f : 0.36f;
                 bool cutting = !rangedSwing && strikeAge >= 0.145f && strikeAge < trailEnd && !IsDodging;
+                if (!mentor && cutting && !IsReacting && UsesDuelFootwork)
+                    CombatPresence.Edge(heldDagger.position,heldDagger.position+heldDagger.up*(usesFormalSword?.96f:.69f),bloodSwing,heavySwing || counterSwing);
                 if (cutting && !IsReacting && !soundedSwing && UsesDuelFootwork)
                 {
                     soundedSwing = true;

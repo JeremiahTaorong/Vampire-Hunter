@@ -34,7 +34,7 @@ public static class DemoChapterRun
     public const string FinalePath = "Assets/Chapters/ThroneRoom/Scenes/" + FinaleScene + ".unity";
 
     public static string DirectoryFor(string chapter) => CourtyardSave.HasSelectedRun
-        ? Path.Combine(Application.persistentDataPath, "DemoChapterRuns", CourtyardSave.Slot, chapter)
+        ? Path.Combine(RunStorage.Root, "DemoChapterRuns", CourtyardSave.Slot, chapter)
         : null;
 
     public static string SceneFor(int chapter)
@@ -76,7 +76,8 @@ public static class DemoChapterRun
             unified.bp = Mathf.Clamp(handoff.bp, 0, unified.MaxBP(false));
             unified.committedC = Mathf.Clamp(handoff.committedC, 0, HunterRules.CorruptionMax);
             unified.potions = Mathf.Clamp(handoff.potions, 0, HunterRules.MaxPotions);
-            unified.purificationRelics = Mathf.Max(unified.purificationRelics, handoff.purificationRelics);
+            // The handoff may predate an ash use. Inventory belongs to the run.
+            handoff.purificationRelics = unified.purificationRelics;
             if (handoff.altarVow != 0) unified.chapelAltarVow = handoff.altarVow;
             unified.infected |= handoff.infected;
             unified.permanentFallen |= handoff.permanentFallen;
@@ -91,7 +92,7 @@ public static class DemoChapterRun
         save.fieldNotes = FieldNotesJournal.Ensure().ExportRecords();
         save.Write();
         EnteringChapelFromFinale = chapter == 6 && save.arrivedFrom == 8;
-        return Load(chapter);
+        return Load(chapter, true);
     }
 
     public static DemoChapterHandoff Arrival(int chapter)
@@ -119,7 +120,7 @@ public static class DemoChapterRun
         if (!CanTravel(chapter)) return false;
         CourtyardSave.Slot = slot;
         FieldNotesJournal.Ensure().NewGame();
-        FieldNotesJournal.Ensure().RestoreRecords(save.fieldNotes);
+        FieldNotesJournal.Ensure().RestoreJourney(save);
         return Load(chapter);
     }
 
@@ -158,13 +159,18 @@ public static class DemoChapterRun
         return Load(chapter);
     }
 
-    static bool Load(int chapter)
+    internal static AsyncOperation PendingScene { get; private set; }
+
+    static bool Load(int chapter, bool crossing = false)
     {
         var load = SceneManager.LoadSceneAsync(SceneFor(chapter));
         if (load == null) return false;
+        PendingScene = load;
+        if (crossing) ChapterPassage.Cross(load,chapter);
         DemoGameplayGate.Traveling = true;
         load.completed += _ =>
         {
+            PendingScene = null;
             DemoGameplayGate.Traveling = false;
             DemoGameplayGate.DrainInput();
         };

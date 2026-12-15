@@ -67,10 +67,9 @@ namespace VampireHunter.Crypt
         public bool TakeFragment()
         {
             if (!cleared || fragment) return false;
-            fragment = true;
             var unified = UnifiedGameState.LoadCurrent();
-            unified.fragmentCrypt = true;
-            unified.MarkClaimed("room05.cure_fragment");
+            if (!unified.ClaimRelic(UnifiedGameState.RitualVial)) return false;
+            fragment = true;
             UnifiedGameState.SaveCurrent();
             return true;
         }

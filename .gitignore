@@ -34,3 +34,13 @@ __pycache__/
 **/*.pfx
 **/*.keystore
 **/*.jks
+
+# Local release bundles, backups, crash dumps, raw CG drafts and local QA evidence
+*.app/
+VampireHunter_Project/Backups/
+VampireHunter_Project/Evidence/
+/Evidence/
+/Opening CG/
+/Color comparison.png
+/-logFile/
+/mono_crash.*.json

@@ -50,7 +50,7 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
     public float HolyCooldown => movement && movement.Combat ? movement.Combat.HolyWaterCooldown : Mathf.Max(0, holyReady-Time.time);
     public float SilverCooldown => movement && movement.Combat ? movement.Combat.SilverDashCooldown : 0f;
     CourtyardInteraction[] interactions;
-    bool hasChapel;
+    bool hasChapel, returningFromCrypt;
     Vector3 chapel;
     Vector3 thrallStart,beastStart; DemoHealth health; DemoMovement movement;
     CourtyardInteraction nearby; bool loading; float holyReady;
@@ -59,6 +59,7 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
         State = libraryConnection ? libraryConnection.RunProgress : CourtyardSave.Read();
         if (IsFormalConnection && CourtyardSave.HasSelectedRun && State.resumeChapter == 2 && State.arrivalPending)
         {
+            returningFromCrypt = State.libraryUnlocked && (State.arrivedFrom == 4 || State.arrivedFrom == 5);
             State.arrivalPending = false;
             State.arrivedFrom = 0;
             State.Write();
@@ -167,6 +168,19 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
     bool TryRestoreHallCheckpoint(NavMeshAgent agent)
     {
         var hall = libraryConnection.continuousHall;
+        if (returningFromCrypt)
+        {
+            var gate = GameObject.Find("From_Crypt");
+            var approach = gate ? gate.transform.position - hall.forward * 1.5f : hall.TransformPoint(new Vector3(22,0,26));
+            if (NavMesh.SamplePosition(approach, out var north, 1.25f, agent.areaMask) && agent.Warp(north.position))
+            {
+                // Look down the transverse aisle, clear of the shelves in front of the gate.
+                transform.rotation = Quaternion.LookRotation(-hall.right - hall.forward * .2f);
+                if(Camera.main && Camera.main.TryGetComponent(out DemoCamera reverse))
+                    reverse.RestoreConnectionView(transform.eulerAngles.y,reverse.startPitch,false);
+                return true;
+            }
+        }
         var entrance = hall.TransformPoint(new Vector3(21f, 0f, 1.5f));
         if (!NavMesh.SamplePosition(entrance, out var point, .65f, agent.areaMask) || !agent.Warp(point.position))
             return false;
@@ -195,6 +209,7 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
         investigation?.SetLibraryOpen(!libraryBarrier.enabled);
     }
     void Update() {
+        if(DemoGameplayGate.Traveling)return;
         bool inHall = libraryConnection && libraryConnection.ContainsHallPosition(transform.position);
         if (IsFormalConnection && State != null && !loading && !health.IsDead)
         {
@@ -244,6 +259,7 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
                     attack.active = true;
                     if (!beast.Combat) beast.GetComponent<Collider>().enabled = true;
                     beast.SetCombatActive(true);
+                    CombatPresence.Threat(beast.transform,true);
                 }
                 message="Blood Beast  ·  Wait out its crouch and dodge, or break the pounce with Holy Water [Q].";
             }
@@ -359,32 +375,31 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
             case CourtyardInteraction.Kind.CureFragment:
                 {
                     var unified = UnifiedGameState.LoadCurrent();
-                    if (unified.fragmentCourtyard) return false;
-                    unified.fragmentCourtyard = true;
-                    unified.MarkClaimed("room01.cure_fragment");
+                    if (!unified.ClaimRelic(UnifiedGameState.CourtVial)) return false;
                     UnifiedGameState.SaveCurrent();
                     FieldNotesJournal.Ensure().Record("room01.fragment");
                     foreach (var it in interactions)
                         if (it && it.kind == CourtyardInteraction.Kind.CureFragment)
                             it.GetComponentInChildren<GothicRelicVisual>(true)?.SetTaken(true);
                     Save();
-                    Tell("Cure fragment recovered (" + unified.FragmentCount + "/3). Keep it for the final cure.",
-                        "拾得解药碎片（" + unified.FragmentCount + "/3）。妥善保管以备终局治愈。");
+                    nearby = null;
+                    Tell("Cure fragment  " + unified.CureCount + "   ·   See the journal [J].",
+                        "拾得解药碎片  " + unified.CureCount + "   ·   已记入手札 [J]。");
                     return true;
                 }
             case CourtyardInteraction.Kind.PurificationRelic:
                 {
                     var unified = UnifiedGameState.LoadCurrent();
-                    if (unified.HasClaimed("room01.purification_relic")) return false;
-                    unified.MarkClaimed("room01.purification_relic");
-                    unified.purificationRelics++;
+                    if (!unified.ClaimRelic(UnifiedGameState.CourtAsh)) return false;
                     UnifiedGameState.SaveCurrent();
+                    FieldNotesJournal.Ensure().Record("room01.ash");
                     foreach (var it in interactions)
                         if (it && it.kind == CourtyardInteraction.Kind.PurificationRelic)
                             it.GetComponentInChildren<GothicRelicVisual>(true)?.SetTaken(true);
                     Save();
-                    Tell("Consecrated ash collected. Press [3] or [L] outside combat after infection to purge 15 Corruption.",
-                        "获得便携净化圣物「洁净圣灰」。感染后于非战斗时按 [3] 或 [L] 可清除 15 点腐化。");
+                    nearby = null;
+                    Tell("Consecrated ash  ×" + unified.purificationRelics + "   ·   Stored in your pack [J].",
+                        "拾得洁净圣灰   ·   现有 " + unified.purificationRelics + " 份，详情见手札 [J]。");
                     return true;
                 }
         }
@@ -515,7 +530,7 @@ public sealed class CourtyardChapter : MonoBehaviour, IDemoChapterHealthHandler
         return false;
     }
     public void Save() {State.hp=Mathf.Max(1,health.Health);State.fieldNotes=FieldNotesJournal.Ensure().ExportRecords();if(UsesPersistentSave)State.Write();}
-    void OnApplicationQuit() {if(State!=null && health && !health.IsDead) Save();}
+    void OnApplicationQuit() {if(!DemoGameplayGate.Traveling && State!=null && health && !health.IsDead) Save();}
     void OnGUI() {
         if(State==null || presentation) return;
         GUI.Box(new Rect(18,18,Mathf.Min(760,Screen.width-36),95),"CHAPTER I · THE ABANDONED COURTYARD\nHP "+(health?health.Health:0)+" / 100     HUMAN\n"+message+"\nWASD / click · Space: Dodge · Q: Holy Water · E: Inspect");

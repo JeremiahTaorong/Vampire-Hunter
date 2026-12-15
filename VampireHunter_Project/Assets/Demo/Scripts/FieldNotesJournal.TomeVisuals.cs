@@ -407,30 +407,23 @@ public sealed partial class FieldNotesJournal
     {
         float tabX = RightPageRect.xMax + 10f;
         float tabY = RightPageRect.y + 42f;
-        DrawSingleTab(tabX, tabY, "mission", CourtyardText.Get("I · PROLOGUE", "序章"),
-            IsPrologueActiveSection(), HasUnreadIn("mission") || HasUnreadIn("trail") || HasUnreadIn("emblem") || HasUnreadIn("witness"), PrologueChoicesReady);
-        tabY += 68f;
-
-        if (ShowCourtyardEntry)
+        void Tab(string id, string en, string zh, bool active, bool ready = false, bool extraUnread = false)
         {
-            DrawSingleTab(tabX, tabY, "courtyard", CourtyardText.Get("II · COURTYARD", "一 · 庭院"),
-                selected == "courtyard", HasUnreadIn("courtyard"), CourtyardChoicesReady);
+            DrawSingleTab(tabX, tabY, id, CourtyardText.Get(en, zh), active, HasUnreadIn(id) || extraUnread, ready);
             tabY += 68f;
         }
-        if (ShowLibraryEntry)
-        {
-            DrawSingleTab(tabX, tabY, "library", CourtyardText.Get("III · LIBRARY", "二 · 藏书厅"),
-                selected == "library", HasUnreadIn("library"), LibraryChoicesReady);
-            tabY += 68f;
-        }
-        if (ShowArsenalEntry)
-        {
-            DrawSingleTab(tabX, tabY, "arsenal", CourtyardText.Get("CRAFT", "技艺"),
-                selected == "arsenal", HasUnreadIn("arsenal"), false);
-            tabY += 68f;
-        }
-        DrawSingleTab(tabX, tabY, "elias", CourtyardText.Get("DOSSIER", "档案"),
-            IsDossierActiveSection(), false, false);
+        Tab("mission", "PROLOGUE", "序章", IsPrologueActiveSection(), PrologueChoicesReady,
+            HasUnreadIn("trail") || HasUnreadIn("emblem") || HasUnreadIn("witness"));
+        if (ShowCourtyardEntry) Tab("courtyard", "I · COURT", "一 · 庭院", selected == "courtyard", CourtyardChoicesReady);
+        if (ShowLibraryEntry) Tab("library", "II · LIBRARY", "二 · 藏书厅", selected == "library", LibraryChoicesReady);
+        if (ShowCryptEntry) Tab("crypt", "III · CRYPT", "三 · 墓穴", selected == "crypt");
+        if (ShowRitualEntry) Tab("ritual", "IV · RITUAL", "四 · 血祭厅", selected == "ritual");
+        if (ShowChapelEntry) Tab("chapel", "V · CHAPEL", "五 · 礼拜堂", selected == "chapel");
+        if (ShowThroneEntry) Tab("throne", "FINALE", "终章", selected == "throne");
+        if(!chapel)Tab("chart","MAP [M]","地图 [M]",selected=="chart");
+        Tab("story", "THE CASE", "剧情解析", selected == "story");
+        if (ShowArsenalEntry) Tab("arsenal", "CRAFT", "技艺", selected == "arsenal");
+        Tab("elias", "DOSSIER", "档案", IsDossierActiveSection());
     }
 
     bool IsPrologueActiveSection() =>
@@ -441,7 +434,7 @@ public sealed partial class FieldNotesJournal
 
     void DrawSingleTab(float x, float y, string targetId, string label, bool active, bool hasUnread, bool deduceReady)
     {
-        float w = active ? 116f : 98f;
+        float w = active ? 112f : 98f;
         Rect r = new Rect(x - 6f, y, w, 50f);
         bool hover = r.Contains(Event.current.mousePosition);
         Color bg = active ? new Color(.84f, .76f, .59f, .98f)

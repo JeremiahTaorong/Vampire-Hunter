@@ -114,8 +114,8 @@ public sealed partial class Room06World
         ExpansionBrazier(P(-7.8f,0,-38.5f),new Color(1,.61f,.36f));
         ExpansionBrazier(P(8.1f,0,-32.2f),new Color(.53f,.68f,1));
         Cache(CacheSouth,"cacheSouth",-15);
-        Lamp("Forecourt moon bounce",P(0,6,-32),new Color(.42f,.57f,.76f),4.5f,17);
-        Lamp("Entry paving moon bounce",P(0,4.5f,-41),new Color(.46f,.59f,.78f),2.6f,12.4f);
+        Lamp("Forecourt moon bounce",P(-1.7f,4.6f,-31),new Color(.48f,.65f,.85f),11.8f,17);
+        Lamp("Entry paving moon bounce",P(1.8f,3.8f,-41),new Color(.50f,.66f,.89f),9.4f,12.4f);
     }
 
     void WingShell(int side,string label)
@@ -282,7 +282,7 @@ public sealed partial class Room06World
         Candles(m,P(0,1.18f,0),5);
         Commit(m,"Lit cloister brazier");
         Solid("Brazier foot",point+Vector3.up*.55f,P(.65f,1.1f,.65f));
-        Lamp("Cloister fire",point+Vector3.up*1.55f,light,3.3f,7);
+        votives.Add(Lamp("Cloister fire",point+Vector3.up*1.55f,light,3.3f,7));
     }
 
     void RubbleCluster(Vector3 point,int count,float radius)
